@@ -119,7 +119,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
       .bind(group.customer_id, name, phone || null, activationCode, deactivationCode).run()
     const id = Number(result.meta.last_row_id)
     await audit(DB, senderJid, type + '.create', type, id, {name, phone: phone || null, activation_code: activationCode})
-    return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.\\nرمز ربط مجموعته: ${activationCode}\\nرمز إلغاء الربط: ${deactivationCode}`
+    return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.\nرمز ربط مجموعته: ${activationCode}\nرمز إلغاء الربط: ${deactivationCode}`
   }
 
   const edit = /^تعديل (وكيل|مورد) (\d+) (.+)$/.exec(text)
