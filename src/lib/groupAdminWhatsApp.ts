@@ -44,7 +44,8 @@ export async function handleGroupAdminPermissionText(
   DB: D1Database,
   groupJid: string,
   senderJid: string,
-  messageText: string
+  messageText: string,
+  groupParticipantJids: string[] = []
 ): Promise<string | null> {
   const text = messageText.trim()
   if (!/^(صلاحيات|عرض الصلاحيات|منح صلاحية\\s|سحب صلاحية\\s)/.test(text)) return null
@@ -88,6 +89,9 @@ export async function handleGroupAdminPermissionText(
 
   try {
     const targetJid = normalizeTargetJid(rawPhone)
+    if (!groupParticipantJids.includes(targetJid)) {
+      return '⛔ لا يمكن تفويض رقم غير موجود حالياً في المجموعة الإدارية. تأكد من عضويته ثم أعد المحاولة.'
+    }
     if (action === 'منح') {
       await grantGroupAdminPermission(DB, group, senderJid, targetJid, rawPermission as GroupAdminPermission)
       return `✅ تم منح ${rawPhone} صلاحية: ${rawPermission}\\nلا تمنحه هذه الصلاحية أي صلاحيات أخرى.`
