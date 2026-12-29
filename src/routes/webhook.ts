@@ -690,6 +690,17 @@ webhook.post('/bridge/message', async (c) => {
 
   const existingGroup = await DB.prepare('SELECT * FROM whatsapp_groups WHERE group_jid = ?').bind(group_jid).first<any>()
 
+  // Administrative-group commands are handled before ordinary group routing.
+  // Both handlers independently verify is_admin_group and the sender's authority.
+  if (type === 'text' && existingGroup?.is_admin_group === 1 && text) {
+    const permissionReply = await handleGroupAdminPermissionText(
+      DB, group_jid, sender_jid, text, group_participant_jids || []
+    )
+    if (permissionReply) return c.json({ reply: permissionReply })
+    const crudReply = await handleGroupAdminCrudText(DB, group_jid, sender_jid, text)
+    if (crudReply) return c.json({ reply: crudReply })
+  }
+
   // ---------------- Smart Employee: document ("الزمام") / sticker routing ----------------
   // Real-world field observation (2026-10-02): office staff send the
   // "الزمام" PDF as a WhatsApp DOCUMENT (not image) and close a transaction
