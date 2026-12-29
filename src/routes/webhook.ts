@@ -671,6 +671,7 @@ webhook.post('/bridge/message', async (c) => {
     // original/default number) so an un-upgraded bridge.js process that
     // never sends this field keeps working exactly as before.
     bridge_number_id?: number
+    group_participant_jids?: string[]
   }
   try {
     payload = await c.req.json()
@@ -678,7 +679,7 @@ webhook.post('/bridge/message', async (c) => {
     return c.json({ error: 'invalid json' }, 400)
   }
 
-  const { group_jid, group_name, sender_jid, type, text, image_base64, mime_type, document_base64, filename } = payload
+  const { group_jid, group_name, sender_jid, type, text, image_base64, mime_type, document_base64, filename, group_participant_jids } = payload
   const bridgeNumberId = payload.bridge_number_id || 1
   if (!group_jid || !sender_jid || !type) {
     return c.json({ error: 'group_jid, sender_jid and type are required' }, 400)
@@ -753,7 +754,7 @@ webhook.post('/bridge/message', async (c) => {
     // activated generic office group. Agent/supplier groups keep their own
     // independent activation and transaction workflows.
     if (existingGroup && existingGroup.is_admin_group === 1) {
-      const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText)
+      const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText, Array.isArray(group_participant_jids) ? group_participant_jids : [])
         .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
       if (adminReply) return c.json({ reply: adminReply })
     }
