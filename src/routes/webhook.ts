@@ -18,6 +18,7 @@ import { runDueFollowUpTasks } from '../lib/followUp'
 import { checkDuplicatePassportInOperations, checkDuplicateDocumentInTransactionPeople, buildDuplicateWarning } from '../lib/duplicateCheck'
 import { transitionTransaction } from '../lib/transactions'
 import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
+import { handleGroupAdminCrudText } from '../lib/groupAdminCrud'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -757,6 +758,9 @@ webhook.post('/bridge/message', async (c) => {
       const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText, Array.isArray(group_participant_jids) ? group_participant_jids : [])
         .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
       if (adminReply) return c.json({ reply: adminReply })
+      const crudReply = await handleGroupAdminCrudText(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('group admin CRUD command failed', err); return '⚠️ تعذر تنفيذ أمر الإدارة حالياً.' })
+      if (crudReply) return c.json({ reply: crudReply })
     }
 
     // Deactivation (only if the group is already linked)
