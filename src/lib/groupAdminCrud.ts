@@ -1,0 +1,163 @@
+import { getGroupAdminContext, hasGroupAdminPermission, type GroupAdminPermission } from './groupAdminPermissions'
+
+type EntityType = 'agent' | 'supplier'
+const labels: Record<EntityType, string> = { agent: 'وكيل', supplier: 'مورد' }
+
+function parseId(value: string): number | null {
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+function splitFields(value: string): [string, string] {
+  const parts = value.split('|').map(v => v.trim())
+  return [parts[0] || '', parts[1] || '']
+}
+
+async function audit(DB: D1Database, actor: string, action: string, entityType: string, entityId: number | null, details: unknown) {
+  await DB.prepare(
+    `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, entity_id, details)
+     VALUES ('customer', ?, ?, ?, ?, ?)`
+  ).bind(actor, action, entityType, entityId, JSON.stringify(details)).run()
+}
+
+async function saveSession(DB: D1Database, group: any, sender: string, pendingAction: string | null, entityType: string | null, entityId: number | null, payload: string | null) {
+  await DB.prepare(
+    `INSERT INTO whatsapp_group_admin_sessions
+       (customer_id, group_jid, sender_jid, current_menu, pending_action, pending_entity_type, pending_entity_id, pending_payload, expires_at, updated_at)
+     VALUES (?, ?, ?, 'main', ?, ?, ?, ?, datetime('now', '+30 minutes'), datetime('now'))
+     ON CONFLICT(group_jid, sender_jid) DO UPDATE SET
+       pending_action=excluded.pending_action, pending_entity_type=excluded.pending_entity_type,
+       pending_entity_id=excluded.pending_entity_id, pending_payload=excluded.pending_payload,
+       expires_at=excluded.expires_at, updated_at=datetime('now')`
+  ).bind(group.customer_id, group.group_jid, sender, pendingAction, entityType, entityId, payload).run()
+}
+
+async function clearSession(DB: D1Database, groupJid: string, sender: string) {
+  await DB.prepare('DELETE FROM whatsapp_group_admin_sessions WHERE group_jid=? AND sender_jid=?').bind(groupJid, sender).run()
+}
+
+async function has(DB: D1Database, group: any, sender: string, permission: GroupAdminPermission) {
+  return hasGroupAdminPermission(DB, group, sender, permission)
+}
+
+async function listRows(DB: D1Database, customerId: number, type: EntityType) {
+  const table = type === 'agent' ? 'agents' : 'suppliers'
+  return DB.prepare(`SELECT id, name, phone, is_active FROM ${table} WHERE customer_id=? ORDER BY name COLLATE NOCASE`)
+    .bind(customerId).all<{id:number;name:string;phone:string|null;is_active:number}>()
+}
+
+async function deleteEntity(DB: D1Database, customerId: number, type: EntityType, id: number, actor: string) {
+  const table = type === 'agent' ? 'agents' : 'suppliers'
+  const column = type === 'agent' ? 'agent_id' : 'supplier_id'
+  const entity = await DB.prepare(`SELECT id, name FROM ${table} WHERE id=? AND customer_id=?`).bind(id, customerId).first<{id:number;name:string}>()
+  if (!entity) throw new Error('السجل غير موجود في مكتبك.')
+  const txs = await DB.prepare(`SELECT id, transaction_code FROM transactions WHERE customer_id=? AND ${column}=?`)
+    .bind(customerId, id).all<{id:number;transaction_code:string}>()
+  await audit(DB, actor, type + '.delete', type, id, {
+    name: entity.name,
+    deleted_transaction_codes: (txs.results || []).map(t => t.transaction_code),
+    deleted_transaction_count: txs.results?.length || 0
+  })
+  if (txs.results?.length) {
+    await DB.batch(txs.results.map(tx => DB.prepare('DELETE FROM transactions WHERE id=? AND customer_id=?').bind(tx.id, customerId)))
+  }
+  await DB.prepare(`DELETE FROM ${table} WHERE id=? AND customer_id=?`).bind(id, customerId).run()
+  return txs.results?.length || 0
+}
+
+export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string, senderJid: string, messageText: string): Promise<string | null> {
+  const text = messageText.trim()
+  const group = await getGroupAdminContext(DB, groupJid)
+  if (!group) return null
+  if (!/^(الوكلاء|الموردون|إضافة وكيل |إضافة مورد |تعديل وكيل |تعديل مورد |تفعيل وكيل |تعطيل وكيل |تفعيل مورد |تعطيل مورد |حذف وكيل |حذف مورد |تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)) return null
+
+  const pending = await DB.prepare(
+    `SELECT pending_action, pending_entity_type, pending_entity_id, pending_payload
+     FROM whatsapp_group_admin_sessions WHERE group_jid=? AND sender_jid=? AND expires_at > datetime('now')`
+  ).bind(groupJid, senderJid).first<any>()
+
+  if (text === 'إلغاء' || text === 'رجوع') {
+    await clearSession(DB, groupJid, senderJid)
+    return 'تم إلغاء الخطوة الحالية والعودة للقائمة الرئيسية.'
+  }
+
+  if (text === 'قائمة الإدارة') {
+    return 'إدارة المكتب:\\n1. الوكلاء\\n2. الموردون\\nأرسل «الوكلاء» أو «الموردون» لعرض السجلات.'
+  }
+
+  if (text === 'تأكيد الحذف') {
+    if (!pending || pending.pending_action !== 'delete' || !pending.pending_entity_id || !pending.pending_entity_type) {
+      return 'لا توجد عملية حذف معلّقة للتأكيد.'
+    }
+    const type = pending.pending_entity_type as EntityType
+    const permission = (type + '.delete') as GroupAdminPermission
+    if (!(await has(DB, group, senderJid, permission))) return '⛔ لا تملك صلاحية الحذف.'
+    try {
+      const count = await deleteEntity(DB, group.customer_id, type, Number(pending.pending_entity_id), senderJid)
+      await clearSession(DB, groupJid, senderJid)
+      return `✅ تم حذف ${labels[type]} وسجلات معاملاته المرتبطة (${count} معاملة).`
+    } catch (e:any) { return `⚠️ تعذر الحذف: ${e.message}` }
+  }
+
+  if (text === 'الوكلاء' || text === 'الموردون') {
+    const type: EntityType = text === 'الوكلاء' ? 'agent' : 'supplier'
+    const rows = await listRows(DB, group.customer_id, type)
+    if (!rows.results?.length) return `لا توجد سجلات ${labels[type]} حالياً.\\nلإضافة سجل: إضافة ${labels[type]} الاسم | رقم الهاتف`
+    return [`📋 قائمة ${text}:`, ...(rows.results || []).map(r => `${r.id}. ${r.name} | ${r.phone || 'دون هاتف'} | ${r.is_active ? 'نشط' : 'معطل'}`)].join('\\n')
+  }
+
+  const add = /^(إضافة) (وكيل|مورد) (.+)$/.exec(text)
+  if (add) {
+    const type: EntityType = add[2] === 'وكيل' ? 'agent' : 'supplier'
+    if (!(await has(DB, group, senderJid, (type + '.add') as GroupAdminPermission))) return '⛔ لا تملك صلاحية الإضافة.'
+    const [name, phone] = splitFields(add[3])
+    if (!name) return 'اكتب الاسم بعد الأمر. مثال: إضافة وكيل أحمد | 9677XXXXXXX'
+    const table = type === 'agent' ? 'agents' : 'suppliers'
+    const result = await DB.prepare(`INSERT INTO ${table} (customer_id, name, phone) VALUES (?, ?, ?)`)
+      .bind(group.customer_id, name, phone || null).run()
+    const id = Number(result.meta.last_row_id)
+    await audit(DB, senderJid, type + '.create', type, id, {name, phone: phone || null})
+    return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.`
+  }
+
+  const edit = /^تعديل (وكيل|مورد) (\\d+) (.+)$/.exec(text)
+  if (edit) {
+    const type: EntityType = edit[1] === 'وكيل' ? 'agent' : 'supplier'
+    if (!(await has(DB, group, senderJid, (type + '.update') as GroupAdminPermission))) return '⛔ لا تملك صلاحية التعديل.'
+    const id = parseId(edit[2]); if (!id) return 'رقم السجل غير صحيح.'
+    const [name, phone] = splitFields(edit[3])
+    const table = type === 'agent' ? 'agents' : 'suppliers'
+    const result = await DB.prepare(`UPDATE ${table} SET name=?, phone=?, updated_at=datetime('now') WHERE id=? AND customer_id=?`)
+      .bind(name, phone || null, id, group.customer_id).run()
+    if (!result.meta.changes) return 'لم يتم العثور على السجل داخل مكتبك.'
+    await audit(DB, senderJid, type + '.update', type, id, {name, phone: phone || null})
+    return `✅ تم تحديث بيانات ${labels[type]} رقم ${id}.`
+  }
+
+  const toggle = /^(تفعيل|تعطيل) (وكيل|مورد) (\\d+)$/.exec(text)
+  if (toggle) {
+    const type: EntityType = toggle[2] === 'وكيل' ? 'agent' : 'supplier'
+    if (!(await has(DB, group, senderJid, (type + '.toggle') as GroupAdminPermission))) return '⛔ لا تملك صلاحية التفعيل والتعطيل.'
+    const id = parseId(toggle[3]); if (!id) return 'رقم السجل غير صحيح.'
+    const table = type === 'agent' ? 'agents' : 'suppliers'
+    const active = toggle[1] === 'تفعيل' ? 1 : 0
+    const result = await DB.prepare(`UPDATE ${table} SET is_active=?, updated_at=datetime('now') WHERE id=? AND customer_id=?`)
+      .bind(active, id, group.customer_id).run()
+    if (!result.meta.changes) return 'لم يتم العثور على السجل داخل مكتبك.'
+    await audit(DB, senderJid, type + '.toggle', type, id, {is_active: active})
+    return `✅ تم ${toggle[1]} ${labels[type]} رقم ${id}.`
+  }
+
+  const del = /^حذف (وكيل|مورد) (\\d+)$/.exec(text)
+  if (del) {
+    const type: EntityType = del[1] === 'وكيل' ? 'agent' : 'supplier'
+    if (!(await has(DB, group, senderJid, (type + '.delete') as GroupAdminPermission))) return '⛔ لا تملك صلاحية الحذف.'
+    const id = parseId(del[2]); if (!id) return 'رقم السجل غير صحيح.'
+    const table = type === 'agent' ? 'agents' : 'suppliers'
+    const entity = await DB.prepare(`SELECT name FROM ${table} WHERE id=? AND customer_id=?`).bind(id, group.customer_id).first<{name:string}>()
+    if (!entity) return 'لم يتم العثور على السجل داخل مكتبك.'
+    await saveSession(DB, group, senderJid, 'delete', type, id, null)
+    return `⚠️ تأكيد الحذف النهائي: ${labels[type]} «${entity.name}» ومعاملاته المرتبطة. أرسل «تأكيد الحذف» أو «إلغاء».`
+  }
+  return null
+}
