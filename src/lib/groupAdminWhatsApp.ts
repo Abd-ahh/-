@@ -31,12 +31,12 @@ function permissionHelp() {
     'سحب صلاحية <رقم واتساب> <رمز الصلاحية>',
     '',
     'لعرض الصلاحيات الحالية أرسل: عرض الصلاحيات'
-  ].join('\\n')
+  ].join('\n')
 }
 
 function normalizeTargetJid(raw: string): string {
-  const value = raw.trim().replace(/^\\+/, '')
-  if (!/^\\d{7,15}$/.test(value)) throw new Error('اكتب رقم واتساب دولياً بالأرقام فقط، دون علامة +')
+  const value = raw.trim().replace(/^\+/, '')
+  if (!/^\d{7,15}$/.test(value)) throw new Error('اكتب رقم واتساب دولياً بالأرقام فقط، دون علامة +')
   return `${value}@s.whatsapp.net`
 }
 
@@ -48,7 +48,7 @@ export async function handleGroupAdminPermissionText(
   groupParticipantJids: string[] = []
 ): Promise<string | null> {
   const text = messageText.trim()
-  if (!/^(صلاحيات|عرض الصلاحيات|منح صلاحية\\s|سحب صلاحية\\s)/.test(text)) return null
+  if (!/^(صلاحيات|عرض الصلاحيات|منح صلاحية\s|سحب صلاحية\s)/.test(text)) return null
 
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
@@ -75,27 +75,27 @@ export async function handleGroupAdminPermissionText(
       list.push(row.permission_key)
       grouped.set(row.phone_jid, list)
     }
-    return ['🔐 *الصلاحيات المفوضة*', ...Array.from(grouped, ([jid, keys]) => `• ${jid.replace('@s.whatsapp.net', '')}: ${keys.join('، ')}`)].join('\\n')
+    return ['🔐 *الصلاحيات المفوضة*', ...Array.from(grouped, ([jid, keys]) => `• ${jid.replace('@s.whatsapp.net', '')}: ${keys.join('، ')}`)].join('\n')
   }
 
   if (senderJid !== group.activated_by_jid) {
     return '⛔ لا يحق للمفوضين منح الصلاحيات أو سحبها. هذه المهمة للمدير الرئيسي فقط.'
   }
 
-  const match = /^(منح|سحب) صلاحية\\s+(\\+?\\d{7,15})\\s+([a-z]+\\.(?:add|update|toggle|delete))$/.exec(text)
+  const match = /^(منح|سحب) صلاحية\s+(\+?\d{7,15})\s+([a-z]+\.(?:add|update|toggle|delete))$/.exec(text)
   if (!match) return '⚠️ الصيغة غير صحيحة. أرسل «صلاحيات» لعرض التعليمات.'
   const [, action, rawPhone, rawPermission] = match
   if (!PERMISSIONS.some(p => p.key === rawPermission)) return '⚠️ رمز الصلاحية غير معروف. أرسل «صلاحيات» لعرض الرموز الصحيحة.'
 
   try {
     const targetJid = normalizeTargetJid(rawPhone)
-    const normalizedMembers = groupParticipantJids.map(jid => jid.replace(/:\\d+@/, '@'))
+    const normalizedMembers = groupParticipantJids.map(jid => jid.replace(/:\d+@/, '@'))
     if (!normalizedMembers.includes(targetJid)) {
       return '⛔ لا يمكن تفويض رقم غير موجود حالياً في المجموعة الإدارية. تأكد من عضويته ثم أعد المحاولة.'
     }
     if (action === 'منح') {
       await grantGroupAdminPermission(DB, group, senderJid, targetJid, rawPermission as GroupAdminPermission)
-      return `✅ تم منح ${rawPhone} صلاحية: ${rawPermission}\\nلا تمنحه هذه الصلاحية أي صلاحيات أخرى.`
+      return `✅ تم منح ${rawPhone} صلاحية: ${rawPermission}\nلا تمنحه هذه الصلاحية أي صلاحيات أخرى.`
     }
     await revokeGroupAdminPermission(DB, group, senderJid, targetJid, rawPermission as GroupAdminPermission)
     return `✅ تم سحب صلاحية ${rawPermission} من الرقم ${rawPhone}.`
