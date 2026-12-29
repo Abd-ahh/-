@@ -12,7 +12,7 @@ export type GroupAdminContext = {
 export async function getGroupAdminContext(DB: D1Database, groupJid: string) {
   return DB.prepare(
     `SELECT customer_id, group_jid, activated_by_jid
-     FROM whatsapp_groups WHERE group_jid = ? AND group_type = 'bot'`
+     FROM whatsapp_groups WHERE group_jid = ? AND is_admin_group = 1`
   ).bind(groupJid).first<GroupAdminContext>()
 }
 
