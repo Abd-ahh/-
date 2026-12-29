@@ -961,6 +961,7 @@ webhook.post('/bridge/message', async (c) => {
          ON CONFLICT(group_jid) DO UPDATE SET group_name=excluded.group_name,
            activated_by_jid=COALESCE(whatsapp_groups.activated_by_jid, excluded.activated_by_jid),
            bridge_number_id=COALESCE(whatsapp_groups.bridge_number_id, excluded.bridge_number_id),
+           is_admin_group=1,
            updated_at=datetime('now')`
       ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId, matched.id, group_jid).run()
       return c.json({ reply: `تم ربط هذه المجموعة بمكتب ${matched.name} ✅ يمكن لأي عضو الآن إرسال صور جوازات السفر داخل المجموعة.` })
