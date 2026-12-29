@@ -89,7 +89,8 @@ export async function handleGroupAdminPermissionText(
 
   try {
     const targetJid = normalizeTargetJid(rawPhone)
-    if (!groupParticipantJids.includes(targetJid)) {
+    const normalizedMembers = groupParticipantJids.map(jid => jid.replace(/:\\d+@/, '@'))
+    if (!normalizedMembers.includes(targetJid)) {
       return '⛔ لا يمكن تفويض رقم غير موجود حالياً في المجموعة الإدارية. تأكد من عضويته ثم أعد المحاولة.'
     }
     if (action === 'منح') {
