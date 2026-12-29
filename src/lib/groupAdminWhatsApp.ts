@@ -90,10 +90,10 @@ export async function handleGroupAdminPermissionText(
   try {
     const targetJid = normalizeTargetJid(rawPhone)
     const normalizedMembers = groupParticipantJids.map(jid => jid.replace(/:\d+@/, '@'))
-    if (!normalizedMembers.includes(targetJid)) {
-      return '⛔ لا يمكن تفويض رقم غير موجود حالياً في المجموعة الإدارية. تأكد من عضويته ثم أعد المحاولة.'
-    }
     if (action === 'منح') {
+      if (!normalizedMembers.includes(targetJid)) {
+        return '⛔ لا يمكن تفويض رقم غير موجود حالياً في المجموعة الإدارية. تأكد من عضويته ثم أعد المحاولة.'
+      }
       await grantGroupAdminPermission(DB, group, senderJid, targetJid, rawPermission as GroupAdminPermission)
       return `✅ تم منح ${rawPhone} صلاحية: ${rawPermission}\nلا تمنحه هذه الصلاحية أي صلاحيات أخرى.`
     }
