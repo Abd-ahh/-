@@ -82,7 +82,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   }
 
   if (text === 'قائمة الإدارة') {
-    return 'إدارة المكتب:\\n1. الوكلاء\\n2. الموردون\\nأرسل «الوكلاء» أو «الموردون» لعرض السجلات.'
+    return 'إدارة المكتب:\n1. الوكلاء\n2. الموردون\nأرسل «الوكلاء» أو «الموردون» لعرض السجلات.'
   }
 
   if (text === 'تأكيد الحذف') {
@@ -102,8 +102,8 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   if (text === 'الوكلاء' || text === 'الموردون') {
     const type: EntityType = text === 'الوكلاء' ? 'agent' : 'supplier'
     const rows = await listRows(DB, group.customer_id, type)
-    if (!rows.results?.length) return `لا توجد سجلات ${labels[type]} حالياً.\\nلإضافة سجل: إضافة ${labels[type]} الاسم | رقم الهاتف`
-    return [`📋 قائمة ${text}:`, ...(rows.results || []).map(r => `${r.id}. ${r.name} | ${r.phone || 'دون هاتف'} | ${r.is_active ? 'نشط' : 'معطل'}`)].join('\\n')
+    if (!rows.results?.length) return `لا توجد سجلات ${labels[type]} حالياً.\nلإضافة سجل: إضافة ${labels[type]} الاسم | رقم الهاتف`
+    return [`📋 قائمة ${text}:`, ...(rows.results || []).map(r => `${r.id}. ${r.name} | ${r.phone || 'دون هاتف'} | ${r.is_active ? 'نشط' : 'معطل'}`)].join('\n')
   }
 
   const add = /^(إضافة) (وكيل|مورد) (.+)$/.exec(text)
@@ -120,7 +120,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.`
   }
 
-  const edit = /^تعديل (وكيل|مورد) (\\d+) (.+)$/.exec(text)
+  const edit = /^تعديل (وكيل|مورد) (\d+) (.+)$/.exec(text)
   if (edit) {
     const type: EntityType = edit[1] === 'وكيل' ? 'agent' : 'supplier'
     if (!(await has(DB, group, senderJid, (type + '.update') as GroupAdminPermission))) return '⛔ لا تملك صلاحية التعديل.'
@@ -134,7 +134,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     return `✅ تم تحديث بيانات ${labels[type]} رقم ${id}.`
   }
 
-  const toggle = /^(تفعيل|تعطيل) (وكيل|مورد) (\\d+)$/.exec(text)
+  const toggle = /^(تفعيل|تعطيل) (وكيل|مورد) (\d+)$/.exec(text)
   if (toggle) {
     const type: EntityType = toggle[2] === 'وكيل' ? 'agent' : 'supplier'
     if (!(await has(DB, group, senderJid, (type + '.toggle') as GroupAdminPermission))) return '⛔ لا تملك صلاحية التفعيل والتعطيل.'
@@ -148,7 +148,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     return `✅ تم ${toggle[1]} ${labels[type]} رقم ${id}.`
   }
 
-  const del = /^حذف (وكيل|مورد) (\\d+)$/.exec(text)
+  const del = /^حذف (وكيل|مورد) (\d+)$/.exec(text)
   if (del) {
     const type: EntityType = del[1] === 'وكيل' ? 'agent' : 'supplier'
     if (!(await has(DB, group, senderJid, (type + '.delete') as GroupAdminPermission))) return '⛔ لا تملك صلاحية الحذف.'
