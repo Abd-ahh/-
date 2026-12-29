@@ -455,11 +455,13 @@ async function startBridge() {
         const hasContact = !!contactMsg
 
         let groupName = null
+        let groupParticipantJids = []
         try {
           const meta = await sock.groupMetadata(remoteJid)
           groupName = meta?.subject || null
+          groupParticipantJids = (meta?.participants || []).map(p => p.id).filter(Boolean)
         } catch {
-          // non-fatal, group_name is just for admin visibility
+          // non-fatal for ordinary bot workflows; permission grants fail closed without membership data
         }
 
         if (hasImage) {
@@ -470,6 +472,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'image',
             image_base64: base64,
