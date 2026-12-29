@@ -493,6 +493,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'document',
             document_base64: base64,
@@ -507,6 +508,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'sticker'
           })
@@ -517,6 +519,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'text',
             // Send the raw vcard text — the Worker's existing phone-number
@@ -532,6 +535,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'text',
             text: textBody
