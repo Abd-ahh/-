@@ -114,6 +114,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   }
 
   if (text === 'الوكلاء' || text === 'الموردون') {
+    if (senderJid !== group.activated_by_jid) return '⛔ عرض قوائم الوكلاء والموردين متاح للمدير الرئيسي فقط.'
     const type: EntityType = text === 'الوكلاء' ? 'agent' : 'supplier'
     const rows = await listRows(DB, group.customer_id, type)
     if (!rows.results?.length) return `لا توجد سجلات ${labels[type]} حالياً.\nلإضافة سجل: إضافة ${labels[type]} الاسم | رقم الهاتف`
@@ -142,6 +143,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     if (!(await has(DB, group, senderJid, (type + '.update') as GroupAdminPermission))) return '⛔ لا تملك صلاحية التعديل.'
     const id = parseId(edit[2]); if (!id) return 'رقم السجل غير صحيح.'
     const [name, phone] = splitFields(edit[3])
+    if (!name) return 'اسم الوكيل أو المورد مطلوب ولا يمكن تركه فارغاً.'
     const table = type === 'agent' ? 'agents' : 'suppliers'
     const result = await DB.prepare(`UPDATE ${table} SET name=?, phone=?, updated_at=datetime('now') WHERE id=? AND customer_id=?`)
       .bind(name, phone || null, id, group.customer_id).run()
