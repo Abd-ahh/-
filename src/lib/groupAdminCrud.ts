@@ -113,11 +113,13 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     const [name, phone] = splitFields(add[3])
     if (!name) return 'اكتب الاسم بعد الأمر. مثال: إضافة وكيل أحمد | 9677XXXXXXX'
     const table = type === 'agent' ? 'agents' : 'suppliers'
-    const result = await DB.prepare(`INSERT INTO ${table} (customer_id, name, phone) VALUES (?, ?, ?)`)
-      .bind(group.customer_id, name, phone || null).run()
+    const activationCode = (crypto.randomUUID().replace(/-/g, '').slice(0, 10)).toUpperCase()
+    const deactivationCode = (crypto.randomUUID().replace(/-/g, '').slice(0, 10)).toUpperCase()
+    const result = await DB.prepare(`INSERT INTO ${table} (customer_id, name, phone, activation_code, deactivation_code) VALUES (?, ?, ?, ?, ?)`)
+      .bind(group.customer_id, name, phone || null, activationCode, deactivationCode).run()
     const id = Number(result.meta.last_row_id)
-    await audit(DB, senderJid, type + '.create', type, id, {name, phone: phone || null})
-    return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.`
+    await audit(DB, senderJid, type + '.create', type, id, {name, phone: phone || null, activation_code: activationCode})
+    return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.\\nرمز ربط مجموعته: ${activationCode}\\nرمز إلغاء الربط: ${deactivationCode}`
   }
 
   const edit = /^تعديل (وكيل|مورد) (\d+) (.+)$/.exec(text)
