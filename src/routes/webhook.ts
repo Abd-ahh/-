@@ -17,6 +17,7 @@ import { handleAgentGroupImage, handleAgentGroupText, handleSupplierGroupImage, 
 import { runDueFollowUpTasks } from '../lib/followUp'
 import { checkDuplicatePassportInOperations, checkDuplicateDocumentInTransactionPeople, buildDuplicateWarning } from '../lib/duplicateCheck'
 import { transitionTransaction } from '../lib/transactions'
+import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -747,6 +748,15 @@ webhook.post('/bridge/message', async (c) => {
   // ---------------- Text message: activation / deactivation ----------------
   if (type === 'text') {
     const messageText = text || ''
+
+    // Group administration permissions are handled only inside an already
+    // activated generic office group. Agent/supplier groups keep their own
+    // independent activation and transaction workflows.
+    if (existingGroup && existingGroup.group_type === 'bot') {
+      const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
+      if (adminReply) return c.json({ reply: adminReply })
+    }
 
     // Deactivation (only if the group is already linked)
     if (existingGroup && messageText) {
