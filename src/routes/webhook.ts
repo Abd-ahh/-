@@ -930,6 +930,14 @@ webhook.post('/bridge/message', async (c) => {
         }
       }
 
+      const existingAdminGroup = await DB.prepare(
+        `SELECT group_jid FROM whatsapp_groups
+         WHERE customer_id = ? AND is_admin_group = 1 AND group_jid != ? LIMIT 1`
+      ).bind(matched.id, group_jid).first<{ group_jid: string }>()
+      if (existingAdminGroup) {
+        return c.json({ reply: '⚠️ لهذا المكتب مجموعة إدارية معتمدة بالفعل. لا يمكن اعتماد مجموعة إدارية ثانية.' })
+      }
+
       await DB.prepare(
         `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, is_admin_group, updated_at)
          VALUES (?, ?, ?, ?, ?, CASE WHEN EXISTS (
