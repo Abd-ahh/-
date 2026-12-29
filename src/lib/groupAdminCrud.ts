@@ -67,15 +67,23 @@ async function deleteEntity(DB: D1Database, customerId: number, type: EntityType
   if (!entity) throw new Error('السجل غير موجود في مكتبك.')
   const txs = await DB.prepare(`SELECT id, transaction_code FROM transactions WHERE customer_id=? AND ${column}=?`)
     .bind(customerId, id).all<{id:number;transaction_code:string}>()
-  await audit(DB, actor, type + '.delete', type, id, {
-    name: entity.name,
-    deleted_transaction_codes: (txs.results || []).map(t => t.transaction_code),
-    deleted_transaction_count: txs.results?.length || 0
-  })
-  if (txs.results?.length) {
-    await DB.batch(txs.results.map(tx => DB.prepare('DELETE FROM transactions WHERE id=? AND customer_id=?').bind(tx.id, customerId)))
-  }
-  await DB.prepare(`DELETE FROM ${table} WHERE id=? AND customer_id=?`).bind(id, customerId).run()
+  // Keep the audit record, related transaction removals, and entity removal
+  // in one D1 batch so a failure cannot leave a half-completed deletion.
+  const statements = [
+    DB.prepare(
+      `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, entity_id, details)
+       VALUES ('customer', ?, ?, ?, ?, ?)`
+    ).bind(actor, type + '.delete', type, id, JSON.stringify({
+      name: entity.name,
+      deleted_transaction_codes: (txs.results || []).map(t => t.transaction_code),
+      deleted_transaction_count: txs.results?.length || 0
+    })),
+    ...(txs.results || []).map(tx =>
+      DB.prepare('DELETE FROM transactions WHERE id=? AND customer_id=?').bind(tx.id, customerId)
+    ),
+    DB.prepare(`DELETE FROM ${table} WHERE id=? AND customer_id=?`).bind(id, customerId)
+  ]
+  await DB.batch(statements)
   return txs.results?.length || 0
 }
 
