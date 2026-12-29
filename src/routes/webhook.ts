@@ -903,11 +903,29 @@ webhook.post('/bridge/message', async (c) => {
     }
 
     if (matched) {
+      // The first valid office-activation sender is the permanent primary
+      // manager for this group. Never let a later activation overwrite the
+      // original manager or silently move an already-linked group to another
+      // office. Agent/supplier groups keep their separate activation flow.
+      if (existingGroup) {
+        if (existingGroup.group_type === 'agent' || existingGroup.group_type === 'supplier') {
+          return c.json({ reply: '⚠️ هذه مجموعة وكيل/مورد مرتبطة بالفعل. لا يمكن تحويلها إلى مجموعة إدارية بأمر التفعيل.' })
+        }
+        if (Number(existingGroup.customer_id) !== Number(matched.id)) {
+          return c.json({ reply: '⚠️ هذه المجموعة مرتبطة مسبقاً بمكتب آخر. لا يمكن نقلها إلى مكتب جديد من خلال إعادة التفعيل.' })
+        }
+        if (existingGroup.activated_by_jid && existingGroup.activated_by_jid !== sender_jid) {
+          return c.json({ reply: '⛔ تم اعتماد مدير رئيسي لهذه المجموعة مسبقاً. لا يمكن استبداله بإعادة إرسال أمر التفعيل.' })
+        }
+      }
+
       await DB.prepare(
         `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, updated_at)
          VALUES (?, ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(group_jid) DO UPDATE SET customer_id=excluded.customer_id, group_name=excluded.group_name,
-           activated_by_jid=excluded.activated_by_jid, bridge_number_id=excluded.bridge_number_id, updated_at=datetime('now')`
+         ON CONFLICT(group_jid) DO UPDATE SET group_name=excluded.group_name,
+           activated_by_jid=COALESCE(whatsapp_groups.activated_by_jid, excluded.activated_by_jid),
+           bridge_number_id=COALESCE(whatsapp_groups.bridge_number_id, excluded.bridge_number_id),
+           updated_at=datetime('now')`
       ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId).run()
       return c.json({ reply: `تم ربط هذه المجموعة بمكتب ${matched.name} ✅ يمكن لأي عضو الآن إرسال صور جوازات السفر داخل المجموعة.` })
     }
