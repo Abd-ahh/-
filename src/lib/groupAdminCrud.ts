@@ -13,6 +13,20 @@ function splitFields(value: string): [string, string] {
   return [parts[0] || '', parts[1] || '']
 }
 
+async function generateUniqueCode(DB: D1Database): Promise<string> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()
+    const existing = await DB.prepare(
+      `SELECT 1 AS found FROM agents WHERE activation_code = ? OR deactivation_code = ?
+       UNION ALL
+       SELECT 1 AS found FROM suppliers WHERE activation_code = ? OR deactivation_code = ?
+       LIMIT 1`
+    ).bind(code, code, code, code).first<{found:number}>()
+    if (!existing) return code
+  }
+  throw new Error('تعذر إنشاء رمز فريد، حاول مرة أخرى.')
+}
+
 async function audit(DB: D1Database, actor: string, action: string, entityType: string, entityId: number | null, details: unknown) {
   await DB.prepare(
     `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, entity_id, details)
@@ -113,8 +127,8 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     const [name, phone] = splitFields(add[3])
     if (!name) return 'اكتب الاسم بعد الأمر. مثال: إضافة وكيل أحمد | 9677XXXXXXX'
     const table = type === 'agent' ? 'agents' : 'suppliers'
-    const activationCode = (crypto.randomUUID().replace(/-/g, '').slice(0, 10)).toUpperCase()
-    const deactivationCode = (crypto.randomUUID().replace(/-/g, '').slice(0, 10)).toUpperCase()
+    const activationCode = await generateUniqueCode(DB)
+    const deactivationCode = await generateUniqueCode(DB)
     const result = await DB.prepare(`INSERT INTO ${table} (customer_id, name, phone, activation_code, deactivation_code) VALUES (?, ?, ?, ?, ?)`)
       .bind(group.customer_id, name, phone || null, activationCode, deactivationCode).run()
     const id = Number(result.meta.last_row_id)
