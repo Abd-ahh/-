@@ -752,7 +752,7 @@ webhook.post('/bridge/message', async (c) => {
     // Group administration permissions are handled only inside an already
     // activated generic office group. Agent/supplier groups keep their own
     // independent activation and transaction workflows.
-    if (existingGroup && existingGroup.group_type === 'bot') {
+    if (existingGroup && existingGroup.is_admin_group === 1) {
       const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText)
         .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
       if (adminReply) return c.json({ reply: adminReply })
@@ -930,13 +930,15 @@ webhook.post('/bridge/message', async (c) => {
       }
 
       await DB.prepare(
-        `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, datetime('now'))
+        `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, is_admin_group, updated_at)
+         VALUES (?, ?, ?, ?, ?, CASE WHEN EXISTS (
+           SELECT 1 FROM whatsapp_groups WHERE customer_id = ? AND is_admin_group = 1 AND group_jid != ?
+         ) THEN 0 ELSE 1 END, datetime('now'))
          ON CONFLICT(group_jid) DO UPDATE SET group_name=excluded.group_name,
            activated_by_jid=COALESCE(whatsapp_groups.activated_by_jid, excluded.activated_by_jid),
            bridge_number_id=COALESCE(whatsapp_groups.bridge_number_id, excluded.bridge_number_id),
            updated_at=datetime('now')`
-      ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId).run()
+      ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId, matched.id, group_jid).run()
       return c.json({ reply: `تم ربط هذه المجموعة بمكتب ${matched.name} ✅ يمكن لأي عضو الآن إرسال صور جوازات السفر داخل المجموعة.` })
     }
 
