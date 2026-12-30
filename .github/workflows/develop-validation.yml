@@ -1,0 +1,51 @@
+name: Develop validation
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'bridge/**'
+      - 'migrations/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'wrangler.jsonc'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Apply migrations to isolated local D1
+        run: npm run db:migrate:local
+
+      - name: Verify migration files exist
+        run: |
+          test -f migrations/0020_whatsapp_group_admin_permissions.sql
+          test -f migrations/0021_whatsapp_admin_group_role.sql
+          test -f migrations/0022_umrah_manifest_groups.sql
+          test -f migrations/0023_umrah_manifest_imports.sql
+          test -f migrations/0024_umrah_manifest_review_safety.sql

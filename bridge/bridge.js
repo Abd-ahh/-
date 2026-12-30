@@ -45,6 +45,8 @@
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import qrcodeTerminal from 'qrcode-terminal'
+import { extractGroupParticipantJids } from './groupParticipantJids.mjs'
+import { resolveGroupSenderJid } from './groupSenderJid.mjs'
 import fs from 'fs'
 import path from 'path'
 
@@ -425,7 +427,7 @@ async function startBridge() {
         if (msg.key?.fromMe) continue
         if (!msg.message) continue
 
-        const senderJid = msg.key.participant || msg.key.remoteJid
+        const senderJid = resolveGroupSenderJid(msg.key)
 
         const textBody =
           msg.message.conversation ||
@@ -455,11 +457,13 @@ async function startBridge() {
         const hasContact = !!contactMsg
 
         let groupName = null
+        let groupParticipantJids = []
         try {
           const meta = await sock.groupMetadata(remoteJid)
           groupName = meta?.subject || null
+          groupParticipantJids = extractGroupParticipantJids(meta?.participants || [])
         } catch {
-          // non-fatal, group_name is just for admin visibility
+          // non-fatal for ordinary bot workflows; permission grants fail closed without membership data
         }
 
         if (hasImage) {
@@ -470,6 +474,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'image',
             image_base64: base64,
@@ -490,6 +495,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'document',
             document_base64: base64,
@@ -504,6 +510,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'sticker'
           })
@@ -514,6 +521,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'text',
             // Send the raw vcard text — the Worker's existing phone-number
@@ -529,6 +537,7 @@ async function startBridge() {
           const reply = await forwardToWorker({
             group_jid: remoteJid,
             group_name: groupName,
+            group_participant_jids: groupParticipantJids,
             sender_jid: senderJid,
             type: 'text',
             text: textBody

@@ -17,6 +17,10 @@ import { handleAgentGroupImage, handleAgentGroupText, handleSupplierGroupImage, 
 import { runDueFollowUpTasks } from '../lib/followUp'
 import { checkDuplicatePassportInOperations, checkDuplicateDocumentInTransactionPeople, buildDuplicateWarning } from '../lib/duplicateCheck'
 import { transitionTransaction } from '../lib/transactions'
+import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
+import { handleGroupAdminCrudText } from '../lib/groupAdminCrud'
+import { handleGroupAdminMenuText } from '../lib/groupAdminMenu'
+import { handleUmrahManifestAdminCommand, handleUmrahManifestGroupActivation, importUmrahManifest } from '../lib/umrahManifestGroups'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -670,6 +674,7 @@ webhook.post('/bridge/message', async (c) => {
     // original/default number) so an un-upgraded bridge.js process that
     // never sends this field keeps working exactly as before.
     bridge_number_id?: number
+    group_participant_jids?: string[]
   }
   try {
     payload = await c.req.json()
@@ -677,7 +682,7 @@ webhook.post('/bridge/message', async (c) => {
     return c.json({ error: 'invalid json' }, 400)
   }
 
-  const { group_jid, group_name, sender_jid, type, text, image_base64, mime_type, document_base64, filename } = payload
+  const { group_jid, group_name, sender_jid, type, text, image_base64, mime_type, document_base64, filename, group_participant_jids } = payload
   const bridgeNumberId = payload.bridge_number_id || 1
   if (!group_jid || !sender_jid || !type) {
     return c.json({ error: 'group_jid, sender_jid and type are required' }, 400)
@@ -686,6 +691,23 @@ webhook.post('/bridge/message', async (c) => {
   const startTime = Date.now()
 
   const existingGroup = await DB.prepare('SELECT * FROM whatsapp_groups WHERE group_jid = ?').bind(group_jid).first<any>()
+
+  // Dedicated Umrah manifest groups are isolated from admin/agent/supplier workflows.
+  const manifestGroup = await DB.prepare(
+    'SELECT group_name FROM umrah_manifest_groups WHERE group_jid = ? AND is_active = 1'
+  ).bind(group_jid).first<{group_name:string}>()
+  if (manifestGroup && (type === 'image' || type === 'document')) {
+    const manifestBase64 = type === 'image' ? image_base64 : document_base64
+    const manifestMime = mime_type || (type === 'image' ? 'image/jpeg' : 'application/octet-stream')
+    const manifestReply = await importUmrahManifest(
+      DB, GEMINI_API_KEY || '', group_jid, manifestBase64 || '', manifestMime,
+      filename || (type === 'image' ? 'umrah-manifest-image' : 'umrah-manifest-document')
+    ).catch((err) => {
+      console.error('Umrah manifest import failed', err)
+      return '⚠️ تعذر قراءة كشف العمرة حالياً. لم يتم تعديل بيانات المتابعة.'
+    })
+    return manifestReply ? c.json({ reply: manifestReply }) : c.json({})
+  }
 
   // ---------------- Smart Employee: document ("الزمام") / sticker routing ----------------
   // Real-world field observation (2026-10-02): office staff send the
@@ -747,6 +769,30 @@ webhook.post('/bridge/message', async (c) => {
   // ---------------- Text message: activation / deactivation ----------------
   if (type === 'text') {
     const messageText = text || ''
+
+    // One-time token activation for dedicated Umrah manifest groups.
+    const manifestActivationReply = await handleUmrahManifestGroupActivation(DB, group_jid, messageText)
+      .catch((err) => { console.error('Umrah manifest group activation failed', err); return '⚠️ تعذر اعتماد مجموعة كشوف العمرة حالياً.' })
+    if (manifestActivationReply) return c.json({ reply: manifestActivationReply })
+
+    // Group administration permissions are handled only inside an already
+    // activated generic office group. Agent/supplier groups keep their own
+    // independent activation and transaction workflows.
+    if (existingGroup && existingGroup.is_admin_group === 1) {
+      const manifestAdminReply = await handleUmrahManifestAdminCommand(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('Umrah manifest token creation failed', err); return '⚠️ تعذر إنشاء رمز مجموعة كشوف العمرة حالياً.' })
+      if (manifestAdminReply) return c.json({ reply: manifestAdminReply })
+
+      const menuReply = await handleGroupAdminMenuText(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('group admin menu command failed', err); return '⚠️ تعذر عرض قائمة الإدارة حالياً.' })
+      if (menuReply) return c.json({ reply: menuReply })
+      const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText, Array.isArray(group_participant_jids) ? group_participant_jids : [])
+        .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
+      if (adminReply) return c.json({ reply: adminReply })
+      const crudReply = await handleGroupAdminCrudText(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('group admin CRUD command failed', err); return '⚠️ تعذر تنفيذ أمر الإدارة حالياً.' })
+      if (crudReply) return c.json({ reply: crudReply })
+    }
 
     // Deactivation (only if the group is already linked)
     if (existingGroup && messageText) {
@@ -839,28 +885,63 @@ webhook.post('/bridge/message', async (c) => {
           ? (agentCodeRows.results || []).find((a) => a.id === agentMatch.id)!
           : (supplierCodeRows.results || []).find((s) => s.id === supplierMatch!.id)!
         const conversationKey = buildConversationKey({ group_jid })
-
-        await DB.prepare(
-          `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, group_type, agent_id, supplier_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-           ON CONFLICT(group_jid) DO UPDATE SET customer_id=excluded.customer_id, group_name=excluded.group_name,
-             activated_by_jid=excluded.activated_by_jid, bridge_number_id=excluded.bridge_number_id,
-             group_type=excluded.group_type, agent_id=excluded.agent_id, supplier_id=excluded.supplier_id, updated_at=datetime('now')`
-        ).bind(
-          group_jid, group_name || null, matchedRow.customer_id, sender_jid, bridgeNumberId,
-          roleType, roleType === 'agent' ? matchedRow.id : null, roleType === 'supplier' ? matchedRow.id : null
-        ).run()
-
-        // Same conversation_key auto-sync as the manual admin classification
-        // endpoint (PUT /whatsapp-groups/:id/role) — clear a stale link on
-        // the record first (it may have been pointed at a different, now-
-        // abandoned group), then point it at this group.
         const table = roleType === 'agent' ? 'agents' : 'suppliers'
-        await DB.prepare(`UPDATE ${table} SET conversation_key = ?, updated_at = datetime('now') WHERE id = ?`)
-          .bind(conversationKey, matchedRow.id).run()
+        const linkedId = roleType === 'agent' ? matchedRow.id : matchedRow.id
+        const expectedAgentId = roleType === 'agent' ? linkedId : null
+        const expectedSupplierId = roleType === 'supplier' ? linkedId : null
+
+        // A consumed code is never reusable. An already-completed identical
+        // binding is idempotent and does not require the code again.
+        if (existingGroup) {
+          if (Number(existingGroup.is_admin_group) === 1) {
+            return c.json({ reply: '⛔ لا يمكن استخدام رمز وكيل/مورد داخل المجموعة الإدارية.' })
+          }
+          if (existingGroup.group_type === roleType &&
+              Number(existingGroup.customer_id) === Number(matchedRow.customer_id) &&
+              Number(existingGroup.agent_id || 0) === Number(expectedAgentId || 0) &&
+              Number(existingGroup.supplier_id || 0) === Number(expectedSupplierId || 0)) {
+            return c.json({ reply: 'هذه المجموعة مرتبطة بهذا السجل بالفعل. لا حاجة لإعادة إرسال الرمز.' })
+          }
+          return c.json({ reply: '⛔ هذه المجموعة مرتبطة مسبقاً. لا يمكن تغيير نوعها أو نقلها باستخدام رمز تفعيل.' })
+        }
+
+        const otherGroup = await DB.prepare(
+          'SELECT group_jid FROM whatsapp_groups WHERE customer_id = ? AND group_type = ? AND agent_id IS ? AND supplier_id IS ? LIMIT 1'
+        ).bind(matchedRow.customer_id, roleType, expectedAgentId, expectedSupplierId).first<{ group_jid: string }>()
+        if (otherGroup) {
+          return c.json({ reply: '⛔ هذا السجل مرتبط بمجموعة أخرى بالفعل. ألغِ الربط من المجموعة الحالية أولاً.' })
+        }
+
+        // Atomically claim the one-time code at the record level. Only the
+        // request that changes this exact code to NULL may continue.
+        const claimed = await DB.prepare(
+          `UPDATE ${table} SET activation_code = NULL, conversation_key = ?, updated_at = datetime('now')
+           WHERE id = ? AND customer_id = ? AND activation_code = ? AND is_active = 1`
+        ).bind(conversationKey, matchedRow.id, matchedRow.customer_id, matchedRow.activation_code).run()
+        if (!claimed.meta.changes) {
+          return c.json({ reply: '⛔ رمز التفعيل مستخدم مسبقاً أو لم يعد صالحاً. اطلب رمزاً جديداً من الإدارة.' })
+        }
+
+        try {
+          await DB.prepare(
+            `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, group_type, agent_id, supplier_id, is_admin_group, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'))`
+          ).bind(
+            group_jid, group_name || null, matchedRow.customer_id, sender_jid, bridgeNumberId,
+            roleType, expectedAgentId, expectedSupplierId
+          ).run()
+        } catch (error) {
+          // Restore the code only if this request still owns the unlinked
+          // record; never overwrite a later administrative change.
+          await DB.prepare(
+            `UPDATE ${table} SET activation_code = ?, conversation_key = NULL, updated_at = datetime('now')
+             WHERE id = ? AND customer_id = ? AND conversation_key = ? AND activation_code IS NULL`
+          ).bind(matchedRow.activation_code, matchedRow.id, matchedRow.customer_id, conversationKey).run()
+          throw error
+        }
 
         const roleLabel = roleType === 'agent' ? 'وكيل' : 'مورد'
-        return c.json({ reply: `تم ربط هذه المجموعة بـ${roleLabel} "${matchedRow.name}" ✅` })
+        return c.json({ reply: `تم ربط هذه المجموعة بـ${roleLabel} "${matchedRow.name}"، وتم استهلاك رمز التفعيل نهائياً ✅` })
       }
     }
 
@@ -903,12 +984,41 @@ webhook.post('/bridge/message', async (c) => {
     }
 
     if (matched) {
+      // The first valid office-activation sender is the permanent primary
+      // manager for this group. Never let a later activation overwrite the
+      // original manager or silently move an already-linked group to another
+      // office. Agent/supplier groups keep their separate activation flow.
+      if (existingGroup) {
+        if (existingGroup.group_type === 'agent' || existingGroup.group_type === 'supplier') {
+          return c.json({ reply: '⚠️ هذه مجموعة وكيل/مورد مرتبطة بالفعل. لا يمكن تحويلها إلى مجموعة إدارية بأمر التفعيل.' })
+        }
+        if (Number(existingGroup.customer_id) !== Number(matched.id)) {
+          return c.json({ reply: '⚠️ هذه المجموعة مرتبطة مسبقاً بمكتب آخر. لا يمكن نقلها إلى مكتب جديد من خلال إعادة التفعيل.' })
+        }
+        if (existingGroup.activated_by_jid && existingGroup.activated_by_jid !== sender_jid) {
+          return c.json({ reply: '⛔ تم اعتماد مدير رئيسي لهذه المجموعة مسبقاً. لا يمكن استبداله بإعادة إرسال أمر التفعيل.' })
+        }
+      }
+
+      const existingAdminGroup = await DB.prepare(
+        `SELECT group_jid FROM whatsapp_groups
+         WHERE customer_id = ? AND is_admin_group = 1 AND group_jid != ? LIMIT 1`
+      ).bind(matched.id, group_jid).first<{ group_jid: string }>()
+      if (existingAdminGroup) {
+        return c.json({ reply: '⚠️ لهذا المكتب مجموعة إدارية معتمدة بالفعل. لا يمكن اعتماد مجموعة إدارية ثانية.' })
+      }
+
       await DB.prepare(
-        `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(group_jid) DO UPDATE SET customer_id=excluded.customer_id, group_name=excluded.group_name,
-           activated_by_jid=excluded.activated_by_jid, bridge_number_id=excluded.bridge_number_id, updated_at=datetime('now')`
-      ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId).run()
+        `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, is_admin_group, updated_at)
+         VALUES (?, ?, ?, ?, ?, CASE WHEN EXISTS (
+           SELECT 1 FROM whatsapp_groups WHERE customer_id = ? AND is_admin_group = 1 AND group_jid != ?
+         ) THEN 0 ELSE 1 END, datetime('now'))
+         ON CONFLICT(group_jid) DO UPDATE SET group_name=excluded.group_name,
+           activated_by_jid=COALESCE(whatsapp_groups.activated_by_jid, excluded.activated_by_jid),
+           bridge_number_id=COALESCE(whatsapp_groups.bridge_number_id, excluded.bridge_number_id),
+           is_admin_group=1,
+           updated_at=datetime('now')`
+      ).bind(group_jid, group_name || null, matched.id, sender_jid, bridgeNumberId, matched.id, group_jid).run()
       return c.json({ reply: `تم ربط هذه المجموعة بمكتب ${matched.name} ✅ يمكن لأي عضو الآن إرسال صور جوازات السفر داخل المجموعة.` })
     }
 

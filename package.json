@@ -16,7 +16,8 @@
     "db:seed": "wrangler d1 execute passport-ai-production --local --file=./seed.sql",
     "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:migrate:local && npm run db:seed",
     "db:console:local": "wrangler d1 execute passport-ai-production --local",
-    "db:console:prod": "wrangler d1 execute passport-ai-production"
+    "db:console:prod": "wrangler d1 execute passport-ai-production",
+    "test:unit": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "hono": "^4.13.2"
