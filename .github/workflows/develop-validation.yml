@@ -46,3 +46,5 @@ jobs:
         run: |
           test -f migrations/0020_whatsapp_group_admin_permissions.sql
           test -f migrations/0021_whatsapp_admin_group_role.sql
+          test -f migrations/0022_umrah_manifest_groups.sql
+          test -f migrations/0023_umrah_manifest_imports.sql
