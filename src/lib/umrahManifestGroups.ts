@@ -1,4 +1,5 @@
 import { getGroupAdminContext } from './groupAdminPermissions'
+import { classifyUmrahDays, normalizeUmrahName } from './umrahManifestUtils'
 
 type ManifestTokenRow = { id: number; customer_id: number; group_name: string; expires_at: string }
 type ExtractedEntry = { name: string; days: number; confidence?: number }
@@ -32,10 +33,12 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
       await DB.prepare("UPDATE umrah_manifest_import_batches SET status='rejected', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'").bind(batchId).run()
       return `تم رفض الكشف رقم ${batchId}، ولم تُغيّر بيانات المتابعة.`
     }
+    const sourceGroup = await DB.prepare('SELECT group_name FROM umrah_manifest_groups WHERE group_jid=? AND customer_id=?').bind(batch.group_jid, group.customer_id).first<{group_name:string}>()
+    if (!sourceGroup) return '⚠️ مجموعة مصدر الكشف لم تعد معتمدة. لم يتم تطبيق التحديث.'
     const entries = JSON.parse(batch.entries_json) as ExtractedEntry[]
     for (const entry of entries) {
-      const normalized = normalizeName(entry.name)
-      const classification = classifyDays(entry.days)
+      const normalized = normalizeUmrahName(entry.name)
+      const classification = classifyUmrahDays(entry.days)
       await DB.prepare(
         `INSERT INTO umrah_manifest_pilgrims
           (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
@@ -44,7 +47,7 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
            display_name=excluded.display_name, days_remaining=excluded.days_remaining,
            classification=excluded.classification, last_seen_batch_id=excluded.last_seen_batch_id,
            last_updated_at=datetime('now'), updated_at=datetime('now')`
-      ).bind(batch.customer_id, batch.group_jid, batch.source_filename, entry.name, normalized, entry.days, classification, batchId).run()
+      ).bind(batch.customer_id, batch.group_jid, sourceGroup.group_name, entry.name, normalized, entry.days, classification, batchId).run()
     }
     await DB.prepare("UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'").bind(batchId).run()
     return `✅ تم اعتماد الكشف رقم ${batchId} وتحديث ${entries.length} اسمًا. لم تُحذف أي أسماء غائبة عن الكشف.`
@@ -131,5 +134,5 @@ export async function importUmrahManifest(
     "INSERT INTO umrah_manifest_import_batches (customer_id, group_jid, source_filename, status, entries_json, entry_count) VALUES (?, ?, ?, 'pending_review', ?, ?)"
   ).bind(group.customer_id, groupJid, filename.slice(0,180), JSON.stringify(entries), entries.length).run()
   const preview = entries.slice(0,12).map((entry,i)=>`${i+1}. ${entry.name} — ${entry.days} يوم`).join('\n')
-  return `📋 تمت قراءة الكشف وحفظ معاينة للمراجعة.\\nرقم الكشف: ${insert.meta.last_row_id}\\nعدد الأسماء: ${entries.length}\\n\\n${preview}${entries.length>12?'\\n...':''}\\n\\nلم تُحدّث البيانات بعد. يراجع المدير الكشف من المجموعة الإدارية بالأمر: اعتماد كشف عمرة ${insert.meta.last_row_id}`
+  return `📋 تمت قراءة الكشف وحفظ معاينة للمراجعة.\nرقم الكشف: ${insert.meta.last_row_id}\nعدد الأسماء: ${entries.length}\n\n${preview}${entries.length>12?'\n...':''}\n\nلم تُحدّث البيانات بعد. يراجع المدير الكشف من المجموعة الإدارية بالأمر: اعتماد كشف عمرة ${insert.meta.last_row_id}`
 }
