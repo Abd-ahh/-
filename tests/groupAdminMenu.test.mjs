@@ -19,6 +19,7 @@ function makeDb(currentMenu: string | null = null) {
           }
           return null
         },
+        async all() { return { results: [{ id: 12, name: 'وكيل تجريبي', phone: '96770000000', is_active: 1 }] } },
         async run() { writes.push({ sql, values: this.values }); return { success: true } }
       }
       return statement
@@ -75,4 +76,18 @@ test('does not swallow existing text CRUD commands while a menu is open', async 
 test('rejects numeric options outside the selected menu range', async () => {
   const { db } = makeDb('agents')
   assert.match((await handleGroupAdminMenuText(db, group, manager, '9')) || '', /الرقم غير موجود/)
+})
+
+
+test('agent menu option 2 displays the existing agent records', async () => {
+  const { db } = makeDb('agents')
+  const reply = await handleGroupAdminMenuText(db, group, manager, '2')
+  assert.match(reply || '', /وكيل تجريبي/)
+  assert.match(reply || '', /12/)
+})
+
+test('supplier menu option 2 displays the existing supplier records', async () => {
+  const { db } = makeDb('suppliers')
+  const reply = await handleGroupAdminMenuText(db, group, manager, '2')
+  assert.match(reply || '', /وكيل تجريبي/)
 })
