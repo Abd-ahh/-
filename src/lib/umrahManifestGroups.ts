@@ -15,7 +15,7 @@ async function hashToken(token: string): Promise<string> {
 
 function makeToken(): string {
   const raw = crypto.randomUUID().replace(/-/g, '').toUpperCase()
-  return `UMR-${raw.slice(0, 4)}-${raw.slice(4, 8)}`
+  return `UMR-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`
 }
 
 /** Runs only inside the already-authorized office administration group. */
@@ -56,7 +56,7 @@ export async function handleUmrahManifestGroupActivation(
   DB: D1Database, groupJid: string, messageText: string
 ): Promise<string | null> {
   const token = messageText.trim().toUpperCase()
-  if (!/^UMR-[A-F0-9]{4}-[A-F0-9]{4}$/.test(token)) return null
+  if (!/^UMR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/.test(token)) return null
 
   const tokenHash = await hashToken(token)
   const row = await DB.prepare(
