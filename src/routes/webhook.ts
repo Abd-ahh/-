@@ -20,7 +20,7 @@ import { transitionTransaction } from '../lib/transactions'
 import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
 import { handleGroupAdminCrudText } from '../lib/groupAdminCrud'
 import { handleGroupAdminMenuText } from '../lib/groupAdminMenu'
-import { handleUmrahManifestAdminCommand, handleUmrahManifestGroupActivation } from '../lib/umrahManifestGroups'
+import { handleUmrahManifestAdminCommand, handleUmrahManifestGroupActivation, importUmrahManifest } from '../lib/umrahManifestGroups'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -691,6 +691,23 @@ webhook.post('/bridge/message', async (c) => {
   const startTime = Date.now()
 
   const existingGroup = await DB.prepare('SELECT * FROM whatsapp_groups WHERE group_jid = ?').bind(group_jid).first<any>()
+
+  // Dedicated Umrah manifest groups are isolated from admin/agent/supplier workflows.
+  const manifestGroup = await DB.prepare(
+    'SELECT group_name FROM umrah_manifest_groups WHERE group_jid = ? AND is_active = 1'
+  ).bind(group_jid).first<{group_name:string}>()
+  if (manifestGroup && (type === 'image' || type === 'document')) {
+    const manifestBase64 = type === 'image' ? image_base64 : document_base64
+    const manifestMime = mime_type || (type === 'image' ? 'image/jpeg' : 'application/octet-stream')
+    const manifestReply = await importUmrahManifest(
+      DB, GEMINI_API_KEY || '', group_jid, manifestBase64 || '', manifestMime,
+      filename || (type === 'image' ? 'umrah-manifest-image' : 'umrah-manifest-document')
+    ).catch((err) => {
+      console.error('Umrah manifest import failed', err)
+      return '⚠️ تعذر قراءة كشف العمرة حالياً. لم يتم تعديل بيانات المتابعة.'
+    })
+    return manifestReply ? c.json({ reply: manifestReply }) : c.json({})
+  }
 
   // ---------------- Smart Employee: document ("الزمام") / sticker routing ----------------
   // Real-world field observation (2026-10-02): office staff send the
