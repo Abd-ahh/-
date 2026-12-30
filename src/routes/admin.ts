@@ -1403,13 +1403,15 @@ admin.put('/whatsapp-groups/:id/role', async (c) => {
   if (groupType === 'agent') {
     statements.push(DB.prepare(
       `UPDATE agents SET conversation_key = ?, updated_at = datetime('now')
-       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
-    ).bind(conversationKey, agentId, group.customer_id, conversationKey))
+       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ?)`
+    ).bind(conversationKey, agentId, group.customer_id, conversationKey, id, group.customer_id))
   } else if (groupType === 'supplier') {
     statements.push(DB.prepare(
       `UPDATE suppliers SET conversation_key = ?, updated_at = datetime('now')
-       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
-    ).bind(conversationKey, supplierId, group.customer_id, conversationKey))
+       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ?)`
+    ).bind(conversationKey, supplierId, group.customer_id, conversationKey, id, group.customer_id))
   }
 
   if (groupType === 'agent') {
