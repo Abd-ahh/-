@@ -3,11 +3,8 @@ import { getGroupAdminContext, hasGroupAdminPermission, type GroupAdminPermissio
 type EntityType = 'agent' | 'supplier'
 const labels: Record<EntityType, string> = { agent: 'وكيل', supplier: 'مورد' }
 
-/** True only for supported administrative CRUD commands; exported for unit tests. */
-export function isGroupAdminCrudCommand(value: string): boolean {
-  const text = value.trim()
-  return /^(?:الوكلاء|الموردون|(?:إضافة|تعديل|تفعيل|تعطيل|حذف) (?:وكيل|مورد) .+|تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)
-}
+export { isGroupAdminCrudCommand } from './groupAdminCommandMatcher.mjs'
+import { isGroupAdminCrudCommand } from './groupAdminCommandMatcher.mjs'
 
 function parseId(value: string): number | null {
   const id = Number(value)
