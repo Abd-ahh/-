@@ -171,8 +171,39 @@ export async function handleGroupAdminMenuText(
     if (text === '3') return `لتعديل البيانات أرسل:\nتعديل ${type} رقم_السجل الاسم | رقم الهاتف`
     if (text === '4') return '⚠️ الحذف قد يحذف المعاملات المرتبطة بالسجل. استخدم أمر الحذف النصي فقط بعد مراجعة التأثير: حذف ' + type + ' رقم_السجل'
     if (text === '6') return `للتفعيل أو الإيقاف أرسل:\nتفعيل ${type} رقم_السجل\nأو\nتعطيل ${type} رقم_السجل`
-    if (text === '5') return 'ربط المجموعة غير متاح من القائمة حالياً؛ استخدم رمز الربط الذي صدر عند إضافة السجل.'
-    if (text === '7' || text === '8' || text === '9') return 'هذا الخيار يحتاج ربطاً بمحرك الحسابات والمعاملات والخدمات قبل تفعيله. لم يتم تنفيذ أي تغيير.'
+    if (text === '5') {
+      const table = current === 'agents' ? 'agents' : 'suppliers'
+      const foreignKey = current === 'agents' ? 'agent_id' : 'supplier_id'
+      const entity = await DB.prepare(`SELECT id, name, activation_code, conversation_key FROM ${table} WHERE customer_id=? AND id=?`)
+        .bind(group.customer_id, 0).first<{id:number;name:string;activation_code:string|null;conversation_key:string|null}>()
+      return entity
+        ? `بيانات ربط مجموعة ${type} «${entity.name}»:\\nرمز التفعيل: ${entity.activation_code || 'غير متوفر'}\\nأرسل رمز التفعيل داخل المجموعة المطلوبة لربطها.\\nالمجموعة المرتبطة حالياً: ${entity.conversation_key || 'لا توجد'}`
+        : 'لربط المجموعة استخدم رمز التفعيل الذي صدر عند إضافة السجل، وأرسله داخل مجموعة الوكيل أو المورد.'
+    }
+    if (text === '7') {
+      const column = current === 'agents' ? 'agent_id' : 'supplier_id'
+      const table = current === 'agents' ? 'agents' : 'suppliers'
+      const rows = await DB.prepare(
+        `SELECT t.status, COUNT(*) AS total FROM transactions t
+         JOIN ${table} e ON e.id=t.${column} AND e.customer_id=t.customer_id
+         WHERE t.customer_id=? GROUP BY t.status ORDER BY t.status`
+      ).bind(group.customer_id).all<{status:string;total:number}>()
+      const total = (rows.results || []).reduce((sum, row) => sum + row.total, 0)
+      return [`📊 ملخص معاملات ${type} للمكتب:`, `إجمالي المعاملات: ${total}`, ...(rows.results || []).map(row => `• ${row.status}: ${row.total}`), '', 'هذا ملخص عدد المعاملات وحالاتها، وليس كشفاً مالياً للمبالغ.'].join('\\n')
+    }
+    if (text === '8') {
+      const column = current === 'agents' ? 'agent_id' : 'supplier_id'
+      const table = current === 'agents' ? 'agents' : 'suppliers'
+      const rows = await DB.prepare(
+        `SELECT t.transaction_code, t.status, t.created_at, a.name AS agent_name, s.name AS supplier_name
+         FROM transactions t LEFT JOIN agents a ON a.id=t.agent_id LEFT JOIN suppliers s ON s.id=t.supplier_id
+         JOIN ${table} e ON e.id=t.${column} AND e.customer_id=t.customer_id
+         WHERE t.customer_id=? ORDER BY t.created_at DESC LIMIT 20`
+      ).bind(group.customer_id).all<{transaction_code:string;status:string;created_at:string;agent_name:string|null;supplier_name:string|null}>()
+      if (!rows.results?.length) return `لا توجد معاملات مسجلة لهذا ${type} حتى الآن.`
+      return [`📋 آخر معاملات ${type} (حتى 20):`, ...(rows.results || []).map(row => `${row.transaction_code} | ${row.status} | ${row.created_at} | الوكيل: ${row.agent_name || '—'} | المورد: ${row.supplier_name || '—'}`)].join('\\n')
+    }
+    if (text === '9') return 'إدارة الخدمات لكل وكيل/مورد غير متاحة حالياً؛ النظام الحالي لا يحتوي إعدادات مستقلة للخدمات على مستوى السجل. لم يتم تغيير أي خدمة.'
   }
 
   if (MENUS[current]) {
