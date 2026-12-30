@@ -213,7 +213,81 @@ export async function handleGroupAdminMenuText(
       : current === 'settings' ? 8
       : current === 'services' ? 5 : 0
     if (Number(text) > max) return '⚠️ الرقم غير موجود في هذه القائمة. اختر رقماً صحيحاً أو أرسل 0 للعودة للقائمة الرئيسية.'
-    return 'هذا الخيار لم يُربط بالتنفيذ بعد. اختر رقماً من القائمة الحالية أو أرسل 0 للعودة للقائمة الرئيسية.'
+    if (senderJid !== group.activated_by_jid) return '⛔ هذا القسم متاح للمدير الرئيسي فقط.'
+
+    // Read-only views are connected to existing D1 records. No new parallel
+    // data model is introduced and no transaction or pilgrim record is changed.
+    if (current === 'services' && text === '1') {
+      const office = await DB.prepare(
+        'SELECT feature_smart_employee_enabled, visa_check_initial_delay_min FROM customers WHERE id=?'
+      ).bind(group.customer_id).first<{feature_smart_employee_enabled:number;visa_check_initial_delay_min:number}>()
+      return `حالة خدمات المكتب:\n• منظومة الموظف الذكي: ${office?.feature_smart_employee_enabled ? 'مفعلة' : 'متوقفة'}\n• تأخير فحص التأشيرة: ${office?.visa_check_initial_delay_min ?? 'غير محدد'} دقيقة\n\nهذه قراءة للحالة الحالية فقط؛ لم يتم تغيير أي إعداد.`
+    }
+    if (current === 'services' && text === '2') {
+      return 'خدمة نسخ الاسم تعمل ضمن مسار استقبال المستندات الحالي. لا يوجد مفتاح مستقل لها في قاعدة البيانات الحالية.'
+    }
+    if (current === 'services' && text === '3') {
+      await saveMenu(DB, group, senderJid, 'pilgrims')
+      return MENUS.pilgrims
+    }
+    if (current === 'services' && text === '4') {
+      const rows = await DB.prepare(
+        `SELECT status, COUNT(*) AS total FROM transactions WHERE customer_id=? GROUP BY status ORDER BY status`
+      ).bind(group.customer_id).all<{status:string;total:number}>()
+      return ['📊 ملخص معاملات المكتب:', ...(rows.results || []).map(r => `• ${r.status}: ${r.total}`), '', 'المصدر: جدول المعاملات الحالي.'].join('\\n')
+    }
+    if (current === 'service_control' && text === '4') {
+      const office = await DB.prepare(
+        'SELECT feature_smart_employee_enabled FROM customers WHERE id=?'
+      ).bind(group.customer_id).first<{feature_smart_employee_enabled:number}>()
+      return `حالة المنظومة: ${office?.feature_smart_employee_enabled ? 'مفعلة' : 'متوقفة'}\\nلا توجد حالياً مفاتيح مستقلة موثقة للخدمات الأربع؛ لذلك لم يتم تشغيل أو إيقاف أي خدمة.`
+    }
+    if (current === 'service_control' && ['1','2','3'].includes(text)) {
+      return '⛔ لم يُنفذ تغيير؛ لا توجد حالياً إعدادات مستقلة موثقة وآمنة لتفعيل الخدمات على مستوى الوكلاء. لن أغير المفتاح العام للموظف الذكي على أنه بديل عن إعدادات الخدمات.'
+    }
+    if (current === 'pilgrims' && ['1','2','3','4','5','6','8'].includes(text)) {
+      const rows = await DB.prepare(
+        `SELECT t.transaction_code, t.status, t.created_at, a.name AS agent_name, s.name AS supplier_name,
+                COUNT(p.id) AS people_count
+         FROM transactions t
+         LEFT JOIN agents a ON a.id=t.agent_id
+         LEFT JOIN suppliers s ON s.id=t.supplier_id
+         LEFT JOIN transaction_people p ON p.transaction_id=t.id
+         WHERE t.customer_id=?
+         GROUP BY t.id ORDER BY t.created_at DESC LIMIT 30`
+      ).bind(group.customer_id).all<{transaction_code:string;status:string;created_at:string;agent_name:string|null;supplier_name:string|null;people_count:number}>()
+      if (!rows.results?.length) return 'لا توجد معاملات مسجلة في النظام حالياً.'
+      const label = text === '5' ? 'الحالات التي تحتاج مراجعة أو لم تكتمل' : 'آخر معاملات المكتب'
+      const selected = text === '5'
+        ? rows.results.filter(r => ['NEEDS_REVIEW','WAITING_AGENT_CONFIRMATION','WAITING_HOSTING','VISA_WAITING'].includes(r.status))
+        : rows.results
+      if (!selected.length) return 'لا توجد حالات حرجة ظاهرة ضمن آخر 30 معاملة.'
+      return [`📋 ${label}:`, ...selected.map(r => `${r.transaction_code} | ${r.status} | ${r.people_count} مستفيد | الوكيل: ${r.agent_name || '—'} | المورد: ${r.supplier_name || '—'} | ${r.created_at}`),
+        '', 'تنبيه: هذا تقرير معاملات النظام، وليس كشف متابعة أيام الإقامة (84/87/90 يوماً)؛ بيانات تواريخ الدخول غير متاحة في هذا المسار.'].join('\\n')
+    }
+    if (current === 'pilgrims' && text === '7') {
+      const office = await DB.prepare(
+        'SELECT followup_confirmation_minutes, followup_hosting_minutes, followup_visa_minutes FROM customers WHERE id=?'
+      ).bind(group.customer_id).first<{followup_confirmation_minutes:number;followup_hosting_minutes:number;followup_visa_minutes:number}>()
+      return `إعدادات التذكير الحالية بالدقائق:\\n• تأكيد الوكيل: ${office?.followup_confirmation_minutes ?? '—'}\\n• الاستضافة: ${office?.followup_hosting_minutes ?? '—'}\\n• التأشيرة: ${office?.followup_visa_minutes ?? '—'}\\nلم يتم تعديل أي إعداد.`
+    }
+    if (current === 'settings' && text === '8') {
+      const rows = await DB.prepare(
+        `SELECT actor_label, action, entity_type, entity_id, created_at FROM audit_log
+         WHERE entity_id IN (SELECT id FROM agents WHERE customer_id=? UNION SELECT id FROM suppliers WHERE customer_id=?)
+            OR (actor_type='customer' AND actor_label=?)
+         ORDER BY created_at DESC LIMIT 20`
+      ).bind(group.customer_id, group.customer_id, senderJid).all<{actor_label:string|null;action:string;entity_type:string|null;entity_id:number|null;created_at:string}>()
+      if (!rows.results?.length) return 'لا توجد عمليات مسجلة في سجل التدقيق لهذا المكتب.'
+      return ['🧾 آخر العمليات المسجلة:', ...rows.results.map(r => `${r.created_at} | ${r.action} | ${r.entity_type || '—'} #${r.entity_id ?? '—'} | ${r.actor_label || '—'}`)].join('\\n')
+    }
+    if (current === 'settings' && text === '6') {
+      return 'إدارة الصلاحيات: أرسل «صلاحيات» لعرض التفويضات، أو استخدم «منح صلاحية رقم_الهاتف agent.add» و«سحب صلاحية رقم_الهاتف agent.add». المدير الرئيسي وحده يملك المنح والسحب.'
+    }
+    if (current === 'settings' && ['1','2','3','4','5','7'].includes(text)) {
+      return 'تم فتح بند الإعدادات، لكن تغيير القيم غير متاح من هذا الخيار حتى تُحدد إعداداته ومفاتيحه المدعومة. لم يتم إجراء أي تعديل.'
+    }
+    return 'هذا الخيار يحتاج ربطاً إضافياً قبل تنفيذ أي تغيير. لم يتم تعديل البيانات.'
   }
 
   await saveMenu(DB, group, senderJid, 'main')
