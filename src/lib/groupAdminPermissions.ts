@@ -1,3 +1,4 @@
+import { isPrimaryGroupManager, hasDelegatedPermission, canManageDelegatedPermissions } from './groupAdminPolicy.mjs'
 export type GroupAdminPermission =
   | 'agent.add' | 'agent.update' | 'agent.toggle' | 'agent.delete'
   | 'supplier.add' | 'supplier.update' | 'supplier.toggle' | 'supplier.delete'
@@ -22,12 +23,14 @@ export async function hasGroupAdminPermission(
   senderJid: string,
   permission: GroupAdminPermission
 ): Promise<boolean> {
-  if (group.activated_by_jid && group.activated_by_jid === senderJid) return true
+  if (isPrimaryGroupManager(group.activated_by_jid, senderJid)) return true
   const row = await DB.prepare(
-    `SELECT 1 AS allowed FROM whatsapp_group_admin_permissions
+    `SELECT customer_id, group_jid, phone_jid, permission_key FROM whatsapp_group_admin_permissions
      WHERE customer_id = ? AND group_jid = ? AND phone_jid = ? AND permission_key = ?`
-  ).bind(group.customer_id, group.group_jid, senderJid, permission).first<{ allowed: number }>()
-  return !!row
+  ).bind(group.customer_id, group.group_jid, senderJid, permission).first<{
+    customer_id: number; group_jid: string; phone_jid: string; permission_key: string
+  }>()
+  return row ? hasDelegatedPermission([row], group.customer_id, group.group_jid, senderJid, permission) : false
 }
 
 export async function grantGroupAdminPermission(
@@ -37,7 +40,7 @@ export async function grantGroupAdminPermission(
   targetJid: string,
   permission: GroupAdminPermission
 ) {
-  if (!group.activated_by_jid || actorJid !== group.activated_by_jid) {
+  if (!canManageDelegatedPermissions(group.activated_by_jid, actorJid)) {
     throw new Error('فقط المدير الرئيسي يستطيع منح الصلاحيات')
   }
   if (!targetJid || targetJid === group.activated_by_jid) {
