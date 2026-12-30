@@ -36,20 +36,20 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
     const sourceGroup = await DB.prepare('SELECT group_name FROM umrah_manifest_groups WHERE group_jid=? AND customer_id=?').bind(batch.group_jid, group.customer_id).first<{group_name:string}>()
     if (!sourceGroup) return '⚠️ مجموعة مصدر الكشف لم تعد معتمدة. لم يتم تطبيق التحديث.'
     const entries = JSON.parse(batch.entries_json) as ExtractedEntry[]
-    for (const entry of entries) {
-      const normalized = normalizeUmrahName(entry.name)
-      const classification = classifyUmrahDays(entry.days)
-      await DB.prepare(
-        `INSERT INTO umrah_manifest_pilgrims
-          (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(customer_id, source_group_jid, normalized_name) DO UPDATE SET
-           display_name=excluded.display_name, days_remaining=excluded.days_remaining,
-           classification=excluded.classification, last_seen_batch_id=excluded.last_seen_batch_id,
-           last_updated_at=datetime('now'), updated_at=datetime('now')`
-      ).bind(batch.customer_id, batch.group_jid, sourceGroup.group_name, entry.name, normalized, entry.days, classification, batchId).run()
-    }
-    await DB.prepare("UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'").bind(batchId).run()
+    const statements = entries.map((entry) => DB.prepare(
+      `INSERT INTO umrah_manifest_pilgrims
+        (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(customer_id, source_group_jid, normalized_name) DO UPDATE SET
+         display_name=excluded.display_name, days_remaining=excluded.days_remaining,
+         classification=excluded.classification, last_seen_batch_id=excluded.last_seen_batch_id,
+         last_updated_at=datetime('now'), updated_at=datetime('now')`
+    ).bind(batch.customer_id, batch.group_jid, sourceGroup.group_name, entry.name,
+      normalizeUmrahName(entry.name), entry.days, classifyUmrahDays(entry.days), batchId))
+    statements.push(DB.prepare(
+      "UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'"
+    ).bind(batchId))
+    await DB.batch(statements)
     return `✅ تم اعتماد الكشف رقم ${batchId} وتحديث ${entries.length} اسمًا. لم تُحذف أي أسماء غائبة عن الكشف.`
   }
 
