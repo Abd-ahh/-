@@ -10,9 +10,9 @@ export function extractGroupParticipantJids(participants = []) {
       if (typeof value !== 'string' || !value.trim()) continue
       const jid = value.trim()
       if (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) {
-        values.add(jid.replace(/:\\d+@/, '@'))
-      } else if (/^\\+?\\d{7,15}$/.test(jid)) {
-        values.add(jid.replace(/^\\+/, '') + '@s.whatsapp.net')
+        values.add(jid.replace(/:\d+@/, '@'))
+      } else if (/^\+?\d{7,15}$/.test(jid)) {
+        values.add(jid.replace(/^\+/, '') + '@s.whatsapp.net')
       }
     }
   }
