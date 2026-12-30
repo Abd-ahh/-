@@ -151,12 +151,32 @@ export async function handleGroupAdminMenuText(
     return MENUS.service_control
   }
 
-  // Keep navigation state separate from pending CRUD confirmations.
-  // Feature actions are intentionally left to their existing handlers until
-  // each action has a verified implementation and permission mapping.
+  // Agent/supplier CRUD is still executed by the established CRUD handler.
+  // Numeric choices below provide a safe guided entry point without duplicating
+  // database writes or bypassing its permission checks.
+  if (current === 'agents' || current === 'suppliers') {
+    const type = current === 'agents' ? 'وكيل' : 'مورد'
+    const section = current === 'agents' ? 'الوكلاء' : 'الموردون'
+    const max = 9
+    if (Number(text) > max) return '⚠️ الرقم غير موجود في هذه القائمة. اختر رقماً صحيحاً أو أرسل 0 للعودة للقائمة الرئيسية.'
+    if (text === '1') return `لإضافة ${type} أرسل الأمر التالي بعد استبدال البيانات:\nإضافة ${type} الاسم | رقم الهاتف`
+    if (text === '2') {
+      if (senderJid !== group.activated_by_jid) return '⛔ عرض قوائم الوكلاء والموردين متاح للمدير الرئيسي فقط.'
+      const table = current === 'agents' ? 'agents' : 'suppliers'
+      const rows = await DB.prepare(`SELECT id, name, phone, is_active FROM ${table} WHERE customer_id=? ORDER BY name COLLATE NOCASE`)
+        .bind(group.customer_id).all<{id:number;name:string;phone:string|null;is_active:number}>()
+      if (!rows.results?.length) return `لا توجد سجلات ${type} حالياً. أرسل: إضافة ${type} الاسم | رقم الهاتف`
+      return [`📋 قائمة ${section}:`, ...rows.results.map(r => `${r.id}. ${r.name} | ${r.phone || 'دون هاتف'} | ${r.is_active ? 'نشط' : 'معطل'}`)].join('\n')
+    }
+    if (text === '3') return `لتعديل البيانات أرسل:\nتعديل ${type} رقم_السجل الاسم | رقم الهاتف`
+    if (text === '4') return '⚠️ الحذف قد يحذف المعاملات المرتبطة بالسجل. استخدم أمر الحذف النصي فقط بعد مراجعة التأثير: حذف ' + type + ' رقم_السجل'
+    if (text === '6') return `للتفعيل أو الإيقاف أرسل:\nتفعيل ${type} رقم_السجل\nأو\nتعطيل ${type} رقم_السجل`
+    if (text === '5') return 'ربط المجموعة غير متاح من القائمة حالياً؛ استخدم رمز الربط الذي صدر عند إضافة السجل.'
+    if (text === '7' || text === '8' || text === '9') return 'هذا الخيار يحتاج ربطاً بمحرك الحسابات والمعاملات والخدمات قبل تفعيله. لم يتم تنفيذ أي تغيير.'
+  }
+
   if (MENUS[current]) {
-    const max = current === 'agents' || current === 'suppliers' ? 9
-      : current === 'service_control' ? 4
+    const max = current === 'service_control' ? 4
       : current === 'pilgrims' ? 8
       : current === 'settings' ? 8
       : current === 'services' ? 5 : 0
