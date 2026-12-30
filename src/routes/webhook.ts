@@ -858,28 +858,63 @@ webhook.post('/bridge/message', async (c) => {
           ? (agentCodeRows.results || []).find((a) => a.id === agentMatch.id)!
           : (supplierCodeRows.results || []).find((s) => s.id === supplierMatch!.id)!
         const conversationKey = buildConversationKey({ group_jid })
-
-        await DB.prepare(
-          `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, group_type, agent_id, supplier_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-           ON CONFLICT(group_jid) DO UPDATE SET customer_id=excluded.customer_id, group_name=excluded.group_name,
-             activated_by_jid=excluded.activated_by_jid, bridge_number_id=excluded.bridge_number_id,
-             group_type=excluded.group_type, agent_id=excluded.agent_id, supplier_id=excluded.supplier_id, updated_at=datetime('now')`
-        ).bind(
-          group_jid, group_name || null, matchedRow.customer_id, sender_jid, bridgeNumberId,
-          roleType, roleType === 'agent' ? matchedRow.id : null, roleType === 'supplier' ? matchedRow.id : null
-        ).run()
-
-        // Same conversation_key auto-sync as the manual admin classification
-        // endpoint (PUT /whatsapp-groups/:id/role) — clear a stale link on
-        // the record first (it may have been pointed at a different, now-
-        // abandoned group), then point it at this group.
         const table = roleType === 'agent' ? 'agents' : 'suppliers'
-        await DB.prepare(`UPDATE ${table} SET conversation_key = ?, updated_at = datetime('now') WHERE id = ?`)
-          .bind(conversationKey, matchedRow.id).run()
+        const linkedId = roleType === 'agent' ? matchedRow.id : matchedRow.id
+        const expectedAgentId = roleType === 'agent' ? linkedId : null
+        const expectedSupplierId = roleType === 'supplier' ? linkedId : null
+
+        // A consumed code is never reusable. An already-completed identical
+        // binding is idempotent and does not require the code again.
+        if (existingGroup) {
+          if (Number(existingGroup.is_admin_group) === 1) {
+            return c.json({ reply: '⛔ لا يمكن استخدام رمز وكيل/مورد داخل المجموعة الإدارية.' })
+          }
+          if (existingGroup.group_type === roleType &&
+              Number(existingGroup.customer_id) === Number(matchedRow.customer_id) &&
+              Number(existingGroup.agent_id || 0) === Number(expectedAgentId || 0) &&
+              Number(existingGroup.supplier_id || 0) === Number(expectedSupplierId || 0)) {
+            return c.json({ reply: 'هذه المجموعة مرتبطة بهذا السجل بالفعل. لا حاجة لإعادة إرسال الرمز.' })
+          }
+          return c.json({ reply: '⛔ هذه المجموعة مرتبطة مسبقاً. لا يمكن تغيير نوعها أو نقلها باستخدام رمز تفعيل.' })
+        }
+
+        const otherGroup = await DB.prepare(
+          'SELECT group_jid FROM whatsapp_groups WHERE customer_id = ? AND group_type = ? AND agent_id IS ? AND supplier_id IS ? LIMIT 1'
+        ).bind(matchedRow.customer_id, roleType, expectedAgentId, expectedSupplierId).first<{ group_jid: string }>()
+        if (otherGroup) {
+          return c.json({ reply: '⛔ هذا السجل مرتبط بمجموعة أخرى بالفعل. ألغِ الربط من المجموعة الحالية أولاً.' })
+        }
+
+        // Atomically claim the one-time code at the record level. Only the
+        // request that changes this exact code to NULL may continue.
+        const claimed = await DB.prepare(
+          `UPDATE ${table} SET activation_code = NULL, conversation_key = ?, updated_at = datetime('now')
+           WHERE id = ? AND customer_id = ? AND activation_code = ? AND is_active = 1`
+        ).bind(conversationKey, matchedRow.id, matchedRow.customer_id, matchedRow.activation_code).run()
+        if (!claimed.meta.changes) {
+          return c.json({ reply: '⛔ رمز التفعيل مستخدم مسبقاً أو لم يعد صالحاً. اطلب رمزاً جديداً من الإدارة.' })
+        }
+
+        try {
+          await DB.prepare(
+            `INSERT INTO whatsapp_groups (group_jid, group_name, customer_id, activated_by_jid, bridge_number_id, group_type, agent_id, supplier_id, is_admin_group, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'))`
+          ).bind(
+            group_jid, group_name || null, matchedRow.customer_id, sender_jid, bridgeNumberId,
+            roleType, expectedAgentId, expectedSupplierId
+          ).run()
+        } catch (error) {
+          // Restore the code only if this request still owns the unlinked
+          // record; never overwrite a later administrative change.
+          await DB.prepare(
+            `UPDATE ${table} SET activation_code = ?, conversation_key = NULL, updated_at = datetime('now')
+             WHERE id = ? AND customer_id = ? AND conversation_key = ? AND activation_code IS NULL`
+          ).bind(matchedRow.activation_code, matchedRow.id, matchedRow.customer_id, conversationKey).run()
+          throw error
+        }
 
         const roleLabel = roleType === 'agent' ? 'وكيل' : 'مورد'
-        return c.json({ reply: `تم ربط هذه المجموعة بـ${roleLabel} "${matchedRow.name}" ✅` })
+        return c.json({ reply: `تم ربط هذه المجموعة بـ${roleLabel} "${matchedRow.name}"، وتم استهلاك رمز التفعيل نهائياً ✅` })
       }
     }
 
