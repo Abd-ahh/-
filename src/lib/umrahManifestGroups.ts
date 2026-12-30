@@ -19,8 +19,8 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
   const approve = /^اعتماد كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
   const reject = /^رفض كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
   const report = /^كشف متابعة العمرة$/u.test(messageText.trim())
-  const confirmConflict = /^اعتماد تحديث تشابه\\s+(\\d+)$/u.exec(messageText.trim())
-  const rejectConflict = /^رفض تشابه الاسم\\s+(\\d+)$/u.exec(messageText.trim())
+  const confirmConflict = /^اعتماد تحديث تشابه\s+(\d+)$/u.exec(messageText.trim())
+  const rejectConflict = /^رفض تشابه الاسم\s+(\d+)$/u.exec(messageText.trim())
   if (!match && !approve && !reject && !report && !confirmConflict && !rejectConflict) return null
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
