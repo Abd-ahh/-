@@ -65,7 +65,7 @@ export async function revokeGroupAdminPermission(
   targetJid: string,
   permission: GroupAdminPermission
 ) {
-  if (!group.activated_by_jid || actorJid !== group.activated_by_jid) {
+  if (!canManageDelegatedPermissions(group.activated_by_jid, actorJid)) {
     throw new Error('فقط المدير الرئيسي يستطيع سحب الصلاحيات')
   }
   await DB.prepare(
