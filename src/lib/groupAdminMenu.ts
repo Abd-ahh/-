@@ -173,23 +173,21 @@ export async function handleGroupAdminMenuText(
     if (text === '6') return `للتفعيل أو الإيقاف أرسل:\nتفعيل ${type} رقم_السجل\nأو\nتعطيل ${type} رقم_السجل`
     if (text === '5') {
       const table = current === 'agents' ? 'agents' : 'suppliers'
-      const foreignKey = current === 'agents' ? 'agent_id' : 'supplier_id'
-      const entity = await DB.prepare(`SELECT id, name, activation_code, conversation_key FROM ${table} WHERE customer_id=? AND id=?`)
-        .bind(group.customer_id, 0).first<{id:number;name:string;activation_code:string|null;conversation_key:string|null}>()
-      return entity
-        ? `بيانات ربط مجموعة ${type} «${entity.name}»:\\nرمز التفعيل: ${entity.activation_code || 'غير متوفر'}\\nأرسل رمز التفعيل داخل المجموعة المطلوبة لربطها.\\nالمجموعة المرتبطة حالياً: ${entity.conversation_key || 'لا توجد'}`
-        : 'لربط المجموعة استخدم رمز التفعيل الذي صدر عند إضافة السجل، وأرسله داخل مجموعة الوكيل أو المورد.'
+      const rows = await DB.prepare(`SELECT id, name, activation_code, conversation_key FROM ${table} WHERE customer_id=? ORDER BY name COLLATE NOCASE`)
+        .bind(group.customer_id).all<{id:number;name:string;activation_code:string|null;conversation_key:string|null}>()
+      if (!rows.results?.length) return `لا توجد سجلات ${type} لربط مجموعاتها.`
+      return [`🔗 رموز ربط مجموعات ${type}:`, ...(rows.results || []).map(row => `${row.id}. ${row.name} | الرمز: ${row.activation_code || 'غير متوفر'} | المجموعة: ${row.conversation_key || 'غير مربوطة'}`), '', 'لإتمام الربط: أرسل رمز التفعيل نفسه داخل مجموعة الوكيل أو المورد.'].join('\\n')
     }
     if (text === '7') {
       const column = current === 'agents' ? 'agent_id' : 'supplier_id'
       const table = current === 'agents' ? 'agents' : 'suppliers'
       const rows = await DB.prepare(
-        `SELECT t.status, COUNT(*) AS total FROM transactions t
-         JOIN ${table} e ON e.id=t.${column} AND e.customer_id=t.customer_id
-         WHERE t.customer_id=? GROUP BY t.status ORDER BY t.status`
-      ).bind(group.customer_id).all<{status:string;total:number}>()
-      const total = (rows.results || []).reduce((sum, row) => sum + row.total, 0)
-      return [`📊 ملخص معاملات ${type} للمكتب:`, `إجمالي المعاملات: ${total}`, ...(rows.results || []).map(row => `• ${row.status}: ${row.total}`), '', 'هذا ملخص عدد المعاملات وحالاتها، وليس كشفاً مالياً للمبالغ.'].join('\\n')
+        `SELECT e.id, e.name, COUNT(t.id) AS total, SUM(CASE WHEN t.status='COMPLETED' THEN 1 ELSE 0 END) AS completed,
+                SUM(CASE WHEN t.status='CANCELLED' THEN 1 ELSE 0 END) AS cancelled
+         FROM ${table} e LEFT JOIN transactions t ON t.${column}=e.id AND t.customer_id=e.customer_id
+         WHERE e.customer_id=? GROUP BY e.id, e.name ORDER BY e.name COLLATE NOCASE`
+      ).bind(group.customer_id).all<{id:number;name:string;total:number;completed:number;cancelled:number}>()
+      return [`📊 ملخص معاملات كل ${type}:`, ...(rows.results || []).map(row => `${row.id}. ${row.name}: إجمالي ${row.total} | مكتملة ${row.completed || 0} | ملغاة ${row.cancelled || 0}`), '', 'هذا كشف نشاط بالمعاملات وليس كشفاً مالياً؛ لا توجد مبالغ مالية معتمدة في هذا التقرير.'].join('\\n')
     }
     if (text === '8') {
       const column = current === 'agents' ? 'agent_id' : 'supplier_id'
