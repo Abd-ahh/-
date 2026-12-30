@@ -3,7 +3,7 @@
 // If Baileys supplies only a LID, preserve it; never derive a phone number from it.
 function normalizeJid(jid) {
   return typeof jid === 'string' && jid.trim()
-    ? jid.trim().replace(/:\\d+@/, '@')
+    ? jid.trim().replace(/:\d+@/, '@')
     : null
 }
 
