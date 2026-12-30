@@ -74,8 +74,8 @@ test('does not swallow existing text CRUD commands while a menu is open', async 
 })
 
 test('rejects numeric options outside the selected menu range', async () => {
-  const { db } = makeDb('agents')
-  assert.match((await handleGroupAdminMenuText(db, group, manager, '9')) || '', /الرقم غير موجود/)
+  const { db } = makeDb('services')
+  assert.match((await handleGroupAdminMenuText(db, group, manager, '6')) || '', /الرقم غير موجود/)
 })
 
 
