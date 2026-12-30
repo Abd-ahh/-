@@ -19,6 +19,7 @@ import { checkDuplicatePassportInOperations, checkDuplicateDocumentInTransaction
 import { transitionTransaction } from '../lib/transactions'
 import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
 import { handleGroupAdminCrudText } from '../lib/groupAdminCrud'
+import { handleGroupAdminMenuText } from '../lib/groupAdminMenu'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -755,6 +756,9 @@ webhook.post('/bridge/message', async (c) => {
     // activated generic office group. Agent/supplier groups keep their own
     // independent activation and transaction workflows.
     if (existingGroup && existingGroup.is_admin_group === 1) {
+      const menuReply = await handleGroupAdminMenuText(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('group admin menu command failed', err); return '⚠️ تعذر عرض قائمة الإدارة حالياً.' })
+      if (menuReply) return c.json({ reply: menuReply })
       const adminReply = await handleGroupAdminPermissionText(DB, group_jid, sender_jid, messageText, Array.isArray(group_participant_jids) ? group_participant_jids : [])
         .catch((err) => { console.error('group admin permission command failed', err); return '⚠️ تعذر تنفيذ أمر الصلاحيات حالياً.' })
       if (adminReply) return c.json({ reply: adminReply })
