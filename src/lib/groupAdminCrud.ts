@@ -91,7 +91,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   const text = messageText.trim()
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
-  if (!/^(الوكلاء|الموردون|إضافة وكيل |إضافة مورد |تعديل وكيل |تعديل مورد |تفعيل وكيل |تعطيل وكيل |تفعيل مورد |تعطيل مورد |حذف وكيل |حذف مورد |تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)) return null
+  if (!/^(?:الوكلاء|الموردون|(?:إضافة|تعديل|تفعيل|تعطيل|حذف) (?:وكيل|مورد) .+|تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)) return null
 
   const pending = await DB.prepare(
     `SELECT pending_action, pending_entity_type, pending_entity_id, pending_payload
