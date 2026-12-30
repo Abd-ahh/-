@@ -48,3 +48,4 @@ jobs:
           test -f migrations/0021_whatsapp_admin_group_role.sql
           test -f migrations/0022_umrah_manifest_groups.sql
           test -f migrations/0023_umrah_manifest_imports.sql
+          test -f migrations/0024_umrah_manifest_review_safety.sql
