@@ -5,11 +5,11 @@ import { handleGroupAdminMenuText } from '../src/lib/groupAdminMenu.ts'
 function makeDb(currentMenu = null) {
   const writes = []
   const db = {
-    prepare(sql: string) {
+    prepare(sql) {
       const statement = {
         sql,
         values: [],
-        bind(...values: unknown[]) { this.values = values; return this },
+        bind(...values) { this.values = values; return this },
         async first() {
           if (sql.includes('FROM whatsapp_groups')) {
             return { customer_id: 7, group_jid: 'office@g.us', activated_by_jid: '96770000000@s.whatsapp.net' }
