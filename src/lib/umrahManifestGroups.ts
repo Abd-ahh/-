@@ -47,10 +47,10 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
       return `تم رفض تحديث الاسم المتشابه رقم ${conflictId}، وبقي السجل الحالي دون تغيير.`
     }
     await DB.batch([
-      DB.prepare("UPDATE umrah_manifest_pilgrims SET display_name=?, days_remaining=?, classification=?, last_seen_batch_id=?, last_updated_at=datetime('now'), updated_at=datetime('now') WHERE id=? AND customer_id=?")
-        .bind(conflict.display_name, conflict.days_remaining, classifyUmrahDays(conflict.days_remaining), conflict.batch_id, conflict.existing_pilgrim_id, group.customer_id),
       DB.prepare("INSERT INTO umrah_manifest_pilgrim_history (customer_id,pilgrim_id,batch_id,previous_days_remaining,new_days_remaining,action) SELECT customer_id,id,?,days_remaining,?,'confirmed_update' FROM umrah_manifest_pilgrims WHERE id=? AND customer_id=?")
         .bind(conflict.batch_id, conflict.days_remaining, conflict.existing_pilgrim_id, group.customer_id),
+      DB.prepare("UPDATE umrah_manifest_pilgrims SET display_name=?, days_remaining=?, classification=?, last_seen_batch_id=?, last_updated_at=datetime('now'), updated_at=datetime('now') WHERE id=? AND customer_id=?")
+        .bind(conflict.display_name, conflict.days_remaining, classifyUmrahDays(conflict.days_remaining), conflict.batch_id, conflict.existing_pilgrim_id, group.customer_id),
       DB.prepare("UPDATE umrah_manifest_name_conflicts SET status='updated', reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(conflictId)
     ])
     return `✅ تم تأكيد تحديث السجل المرتبط بطلب التشابه رقم ${conflictId}. تم حفظ التغيير في سجل التاريخ.`
