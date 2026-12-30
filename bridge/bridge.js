@@ -46,6 +46,7 @@ import { makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMes
 import pino from 'pino'
 import qrcodeTerminal from 'qrcode-terminal'
 import { extractGroupParticipantJids } from './groupParticipantJids.mjs'
+import { resolveGroupSenderJid } from './groupSenderJid.mjs'
 import fs from 'fs'
 import path from 'path'
 
@@ -426,7 +427,7 @@ async function startBridge() {
         if (msg.key?.fromMe) continue
         if (!msg.message) continue
 
-        const senderJid = msg.key.participant || msg.key.remoteJid
+        const senderJid = resolveGroupSenderJid(msg.key)
 
         const textBody =
           msg.message.conversation ||
