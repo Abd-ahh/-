@@ -18,7 +18,8 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
   const match = /^ولد كشف عمرة\s+(.+)$/u.exec(messageText.trim())
   const approve = /^اعتماد كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
   const reject = /^رفض كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
-  if (!match && !approve && !reject) return null
+  const report = /^كشف متابعة العمرة$/u.test(messageText.trim())
+  if (!match && !approve && !reject && !report) return null
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
   if (senderJid !== group.activated_by_jid) return '⛔ هذا الأمر متاح للمدير الرئيسي فقط.'
