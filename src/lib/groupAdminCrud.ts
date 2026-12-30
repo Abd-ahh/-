@@ -3,6 +3,12 @@ import { getGroupAdminContext, hasGroupAdminPermission, type GroupAdminPermissio
 type EntityType = 'agent' | 'supplier'
 const labels: Record<EntityType, string> = { agent: 'وكيل', supplier: 'مورد' }
 
+/** True only for supported administrative CRUD commands; exported for unit tests. */
+export function isGroupAdminCrudCommand(value: string): boolean {
+  const text = value.trim()
+  return /^(?:الوكلاء|الموردون|(?:إضافة|تعديل|تفعيل|تعطيل|حذف) (?:وكيل|مورد) .+|تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)
+}
+
 function parseId(value: string): number | null {
   const id = Number(value)
   return Number.isSafeInteger(id) && id > 0 ? id : null
@@ -91,7 +97,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   const text = messageText.trim()
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
-  if (!/^(?:الوكلاء|الموردون|(?:إضافة|تعديل|تفعيل|تعطيل|حذف) (?:وكيل|مورد) .+|تأكيد الحذف|إلغاء|رجوع|قائمة الإدارة)$/.test(text)) return null
+  if (!isGroupAdminCrudCommand(text)) return null
 
   const pending = await DB.prepare(
     `SELECT pending_action, pending_entity_type, pending_entity_id, pending_payload
