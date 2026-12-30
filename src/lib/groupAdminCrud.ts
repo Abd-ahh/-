@@ -141,6 +141,27 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.\nرمز ربط مجموعته: ${activationCode}\nرمز إلغاء الربط: ${deactivationCode}`
   }
 
+  const reissue = /^إصدار رمز ربط (وكيل|مورد) ([1-9]\\d*)$/.exec(text)
+  if (reissue) {
+    if (senderJid !== group.activated_by_jid) return '⛔ إصدار رموز الربط متاح للمدير الرئيسي فقط.'
+    const type: EntityType = reissue[1] === 'وكيل' ? 'agent' : 'supplier'
+    const id = parseId(reissue[2]); if (!id) return 'رقم السجل غير صحيح.'
+    const table = type === 'agent' ? 'agents' : 'suppliers'
+    const entity = await DB.prepare(
+      `SELECT id, name, activation_code, conversation_key, is_active FROM ${table} WHERE id=? AND customer_id=?`
+    ).bind(id, group.customer_id).first<{id:number;name:string;activation_code:string|null;conversation_key:string|null;is_active:number}>()
+    if (!entity) return 'لم يتم العثور على السجل داخل مكتبك.'
+    if (!entity.is_active) return '⛔ لا يمكن إصدار رمز ربط لسجل معطل. فعّله أولاً.'
+    if (entity.conversation_key) return '⛔ هذا السجل مرتبط بمجموعة حالياً. ألغِ الربط من مجموعته أولاً.'
+    if (entity.activation_code) return 'يوجد رمز تفعيل صالح لهذا السجل بالفعل. استخدم الرمز الحالي ولا تنشئ رمزاً آخر.'
+    const activationCode = await generateUniqueCode(DB)
+    const updated = await DB.prepare(
+      `UPDATE ${table} SET activation_code=?, updated_at=datetime('now') WHERE id=? AND customer_id=? AND is_active=1 AND conversation_key IS NULL AND activation_code IS NULL`
+    ).bind(activationCode, id, group.customer_id).run()
+    if (!updated.meta.changes) return '⛔ تعذر إصدار الرمز بسبب تغيير حالة السجل. حدّث القائمة وحاول مجدداً.'
+    await audit(DB, senderJid, type + '.activation_code.reissue', type, id, { name: entity.name })
+    return `✅ تم إصدار رمز ربط جديد لـ${labels[type]} «${entity.name}»:\n${activationCode}\nهذا الرمز خاص بهذا السجل ويُستخدم مرة واحدة داخل مجموعته فقط.`
+  }
   const edit = /^تعديل (وكيل|مورد) (\d+) (.+)$/.exec(text)
   if (edit) {
     const type: EntityType = edit[1] === 'وكيل' ? 'agent' : 'supplier'
