@@ -1,4 +1,4 @@
-import { getGroupAdminContext } from './groupAdminPermissions'
+import { getGroupAdminContext } from './groupAdminPermissions.ts'
 
 const MAIN_MENU = [
   'مرحباً بك في نظام الإدارة الذكي.',
