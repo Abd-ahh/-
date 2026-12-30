@@ -1,4 +1,5 @@
 import { getGroupAdminContext, hasGroupAdminPermission, type GroupAdminPermission } from './groupAdminPermissions'
+import { getDeleteEntityTable, isValidDeleteConfirmation } from './groupAdminDeletePolicy.mjs'
 
 type EntityType = 'agent' | 'supplier'
 const labels: Record<EntityType, string> = { agent: 'وكيل', supplier: 'مورد' }
@@ -64,8 +65,7 @@ async function listRows(DB: D1Database, customerId: number, type: EntityType) {
 }
 
 async function deleteEntity(DB: D1Database, customerId: number, type: EntityType, id: number, actor: string) {
-  const table = type === 'agent' ? 'agents' : 'suppliers'
-  const column = type === 'agent' ? 'agent_id' : 'supplier_id'
+  const { table, foreignKey: column } = getDeleteEntityTable(type)
   const entity = await DB.prepare(`SELECT id, name FROM ${table} WHERE id=? AND customer_id=?`).bind(id, customerId).first<{id:number;name:string}>()
   if (!entity) throw new Error('السجل غير موجود في مكتبك.')
   const txs = await DB.prepare(`SELECT id, transaction_code FROM transactions WHERE customer_id=? AND ${column}=?`)
@@ -97,7 +97,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   if (!isGroupAdminCrudCommand(text)) return null
 
   const pending = await DB.prepare(
-    `SELECT pending_action, pending_entity_type, pending_entity_id, pending_payload
+    `SELECT pending_action, pending_entity_type, pending_entity_id, pending_payload, sender_jid, group_jid
      FROM whatsapp_group_admin_sessions WHERE group_jid=? AND sender_jid=? AND expires_at > datetime('now')`
   ).bind(groupJid, senderJid).first<any>()
 
@@ -111,7 +111,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
   }
 
   if (text === 'تأكيد الحذف') {
-    if (!pending || pending.pending_action !== 'delete' || !pending.pending_entity_id || !pending.pending_entity_type) {
+    if (!isValidDeleteConfirmation(pending, senderJid, groupJid)) {
       return 'لا توجد عملية حذف معلّقة للتأكيد.'
     }
     const type = pending.pending_entity_type as EntityType
