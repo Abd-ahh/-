@@ -28,7 +28,7 @@ test('accepts CRUD commands with their arguments', () => {
 test('rejects unrelated, incomplete, and malformed commands', () => {
   for (const command of [
     '', 'مرحبا', 'إضافة وكيل', 'إضافة مورد', 'تعديل وكيل',
-    'تفعيل وكيل', 'حذف مورد', 'حذف وكيل abc', 'الوكلاء الآن',
+    'تفعيل وكيل', 'حذف مورد', 'حذف وكيل abc', 'حذف وكيل 0', 'تعديل وكيل abc أحمد', 'إضافة وكيل', 'إضافة وكيل | 96770000000', 'الوكلاء الآن',
     'منح صلاحية 96770000000 agent.add'
   ]) {
     assert.equal(isGroupAdminCrudCommand(command), false, command)
