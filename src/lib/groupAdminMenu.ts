@@ -125,7 +125,9 @@ export async function handleGroupAdminMenuText(
     return MAIN_MENU
   }
 
-  if (!session && !/^[0-6]$/.test(text)) return null
+  // Non-numeric messages belong to the existing permission/CRUD handlers.
+  // Never swallow legacy commands just because a menu session is active.
+  if (!/^[0-9]$/.test(text)) return null
   const current = session?.current_menu || 'main'
 
   if (text === '0') {
@@ -153,7 +155,12 @@ export async function handleGroupAdminMenuText(
   // Feature actions are intentionally left to their existing handlers until
   // each action has a verified implementation and permission mapping.
   if (MENUS[current]) {
-    if (text === '0') return MAIN_MENU
+    const max = current === 'agents' || current === 'suppliers' ? 9
+      : current === 'service_control' ? 4
+      : current === 'pilgrims' ? 8
+      : current === 'settings' ? 8
+      : current === 'services' ? 5 : 0
+    if (Number(text) > max) return '⚠️ الرقم غير موجود في هذه القائمة. اختر رقماً صحيحاً أو أرسل 0 للعودة للقائمة الرئيسية.'
     return 'هذا الخيار لم يُربط بالتنفيذ بعد. اختر رقماً من القائمة الحالية أو أرسل 0 للعودة للقائمة الرئيسية.'
   }
 
