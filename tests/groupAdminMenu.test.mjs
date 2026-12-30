@@ -2,13 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleGroupAdminMenuText } from '../src/lib/groupAdminMenu.ts'
 
-function makeDb(currentMenu: string | null = null) {
-  const writes: Array<{ sql: string; values: unknown[] }> = []
+function makeDb(currentMenu = null) {
+  const writes = []
   const db = {
     prepare(sql: string) {
       const statement = {
         sql,
-        values: [] as unknown[],
+        values: [],
         bind(...values: unknown[]) { this.values = values; return this },
         async first() {
           if (sql.includes('FROM whatsapp_groups')) {
