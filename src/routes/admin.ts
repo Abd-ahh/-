@@ -1373,8 +1373,8 @@ admin.put('/whatsapp-groups/:id/role', async (c) => {
   }
 
   const group = await DB.prepare(
-    'SELECT customer_id, group_jid, agent_id as old_agent_id, supplier_id as old_supplier_id FROM whatsapp_groups WHERE id = ?'
-  ).bind(id).first<{ customer_id: number; group_jid: string; old_agent_id: number | null; old_supplier_id: number | null }>()
+    'SELECT customer_id, group_jid, group_type as old_group_type, agent_id as old_agent_id, supplier_id as old_supplier_id FROM whatsapp_groups WHERE id = ?'
+  ).bind(id).first<{ customer_id: number; group_jid: string; old_group_type: string | null; old_agent_id: number | null; old_supplier_id: number | null }>()
   if (!group) return c.json({ error: 'مجموعة واتساب غير موجودة' }, 404)
 
   const conversationKey = buildConversationKey({ group_jid: group.group_jid })
@@ -1404,35 +1404,35 @@ admin.put('/whatsapp-groups/:id/role', async (c) => {
     statements.push(DB.prepare(
       `UPDATE agents SET conversation_key = ?, updated_at = datetime('now')
        WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)
-         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ?)`
-    ).bind(conversationKey, agentId, group.customer_id, conversationKey, id, group.customer_id))
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ? AND group_type IS ? AND agent_id IS ? AND supplier_id IS ?)`
+    ).bind(conversationKey, agentId, group.customer_id, conversationKey, id, group.customer_id, group.old_group_type, group.old_agent_id, group.old_supplier_id))
   } else if (groupType === 'supplier') {
     statements.push(DB.prepare(
       `UPDATE suppliers SET conversation_key = ?, updated_at = datetime('now')
        WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)
-         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ?)`
-    ).bind(conversationKey, supplierId, group.customer_id, conversationKey, id, group.customer_id))
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND customer_id = ? AND group_type IS ? AND agent_id IS ? AND supplier_id IS ?)`
+    ).bind(conversationKey, supplierId, group.customer_id, conversationKey, id, group.customer_id, group.old_group_type, group.old_agent_id, group.old_supplier_id))
   }
 
   if (groupType === 'agent') {
     statements.push(DB.prepare(
       `UPDATE whatsapp_groups SET group_type = ?, agent_id = ?, supplier_id = NULL, updated_at = datetime('now')
-       WHERE id = ? AND EXISTS (
+       WHERE id = ? AND group_type IS ? AND agent_id IS ? AND supplier_id IS ? AND EXISTS (
          SELECT 1 FROM agents WHERE id = ? AND customer_id = ? AND conversation_key = ?
        )`
-    ).bind(groupType, agentId, id, agentId, group.customer_id, conversationKey))
+    ).bind(groupType, agentId, id, group.old_group_type, group.old_agent_id, group.old_supplier_id, agentId, group.customer_id, conversationKey))
   } else if (groupType === 'supplier') {
     statements.push(DB.prepare(
       `UPDATE whatsapp_groups SET group_type = ?, agent_id = NULL, supplier_id = ?, updated_at = datetime('now')
-       WHERE id = ? AND EXISTS (
+       WHERE id = ? AND group_type IS ? AND agent_id IS ? AND supplier_id IS ? AND EXISTS (
          SELECT 1 FROM suppliers WHERE id = ? AND customer_id = ? AND conversation_key = ?
        )`
-    ).bind(groupType, supplierId, id, supplierId, group.customer_id, conversationKey))
+    ).bind(groupType, supplierId, id, group.old_group_type, group.old_agent_id, group.old_supplier_id, supplierId, group.customer_id, conversationKey))
   } else {
     statements.push(DB.prepare(
       `UPDATE whatsapp_groups SET group_type = 'bot', agent_id = NULL, supplier_id = NULL, updated_at = datetime('now')
-       WHERE id = ?`
-    ).bind(id))
+       WHERE id = ? AND group_type IS ? AND agent_id IS ? AND supplier_id IS ?`
+    ).bind(id, group.old_group_type, group.old_agent_id, group.old_supplier_id))
   }
 
   if (group.old_agent_id && (groupType !== 'agent' || group.old_agent_id !== agentId)) {
