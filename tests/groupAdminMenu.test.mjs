@@ -64,3 +64,15 @@ test('services menu opens its service-control submenu', async () => {
   const { db } = makeDb('services')
   assert.match((await handleGroupAdminMenuText(db, group, manager, '5')) || '', /إدارة تفعيل وإيقاف الخدمات/)
 })
+
+test('does not swallow existing text CRUD commands while a menu is open', async () => {
+  const { db } = makeDb('agents')
+  assert.equal(await handleGroupAdminMenuText(db, group, manager, 'الوكلاء'), null)
+  assert.equal(await handleGroupAdminMenuText(db, group, manager, 'إضافة وكيل أحمد | 96770000000'), null)
+  assert.equal(await handleGroupAdminMenuText(db, group, manager, 'صلاحيات'), null)
+})
+
+test('rejects numeric options outside the selected menu range', async () => {
+  const { db } = makeDb('agents')
+  assert.match((await handleGroupAdminMenuText(db, group, manager, '9')) || '', /الرقم غير موجود/)
+})
