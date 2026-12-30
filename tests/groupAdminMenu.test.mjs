@@ -91,3 +91,23 @@ test('supplier menu option 2 displays the existing supplier records', async () =
   const reply = await handleGroupAdminMenuText(db, group, manager, '2')
   assert.match(reply || '', /وكيل تجريبي/)
 })
+
+test('agent group-link option shows existing activation-code records', async () => {
+  const { db } = makeDb('agents')
+  const reply = await handleGroupAdminMenuText(db, group, manager, '5')
+  assert.match(reply || '', /رموز ربط مجموعات وكيل/)
+  assert.match(reply || '', /أرسل رمز التفعيل/)
+})
+
+test('agent account summary is explicitly a transaction activity report, not financial totals', async () => {
+  const { db } = makeDb('agents')
+  const reply = await handleGroupAdminMenuText(db, group, manager, '7')
+  assert.match(reply || '', /ملخص معاملات كل وكيل/)
+  assert.match(reply || '', /ليس كشفاً مالياً/)
+})
+
+test('supplier transaction view is connected to the existing transaction table', async () => {
+  const { db } = makeDb('suppliers')
+  const reply = await handleGroupAdminMenuText(db, group, manager, '8')
+  assert.match(reply || '', /آخر معاملات مورد/)
+})
