@@ -19,7 +19,9 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
   const approve = /^اعتماد كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
   const reject = /^رفض كشف عمرة\s+(\d+)$/u.exec(messageText.trim())
   const report = /^كشف متابعة العمرة$/u.test(messageText.trim())
-  if (!match && !approve && !reject && !report) return null
+  const confirmConflict = /^اعتماد تحديث تشابه\\s+(\\d+)$/u.exec(messageText.trim())
+  const rejectConflict = /^رفض تشابه الاسم\\s+(\\d+)$/u.exec(messageText.trim())
+  if (!match && !approve && !reject && !report && !confirmConflict && !rejectConflict) return null
   const group = await getGroupAdminContext(DB, groupJid)
   if (!group) return null
   if (senderJid !== group.activated_by_jid) return '⛔ هذا الأمر متاح للمدير الرئيسي فقط.'
@@ -32,6 +34,26 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
     const labels: Record<string,string> = {normal:'متابعة عادية',danger:'خطر',critical:'خطر شديد',emergency:'طوارئ'}
     const lines = rows.results.map((row,i)=>`${i+1}. ${row.display_name} — ${row.days_remaining} يوم — ${labels[row.classification] || row.classification}`)
     return `📋 كشف متابعة العمرة (أعلى الأيام أولاً)\\nعدد الأسماء المعروضة: ${rows.results.length}\\n\\n${lines.join('\\n')}`
+  }
+
+  if (confirmConflict || rejectConflict) {
+    const conflictId = Number((confirmConflict || rejectConflict)![1])
+    const conflict = await DB.prepare(
+      "SELECT * FROM umrah_manifest_name_conflicts WHERE id=? AND customer_id=? AND status='pending'"
+    ).bind(conflictId, group.customer_id).first<any>()
+    if (!conflict) return '⚠️ طلب التشابه غير موجود أو تمت مراجعته مسبقاً.'
+    if (rejectConflict) {
+      await DB.prepare("UPDATE umrah_manifest_name_conflicts SET status='rejected', reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(conflictId).run()
+      return `تم رفض تحديث الاسم المتشابه رقم ${conflictId}، وبقي السجل الحالي دون تغيير.`
+    }
+    await DB.batch([
+      DB.prepare("UPDATE umrah_manifest_pilgrims SET display_name=?, days_remaining=?, classification=?, last_seen_batch_id=?, last_updated_at=datetime('now'), updated_at=datetime('now') WHERE id=? AND customer_id=?")
+        .bind(conflict.display_name, conflict.days_remaining, classifyUmrahDays(conflict.days_remaining), conflict.batch_id, conflict.existing_pilgrim_id, group.customer_id),
+      DB.prepare("INSERT INTO umrah_manifest_pilgrim_history (customer_id,pilgrim_id,batch_id,previous_days_remaining,new_days_remaining,action) SELECT customer_id,id,?,days_remaining,?,'confirmed_update' FROM umrah_manifest_pilgrims WHERE id=? AND customer_id=?")
+        .bind(conflict.batch_id, conflict.days_remaining, conflict.existing_pilgrim_id, group.customer_id),
+      DB.prepare("UPDATE umrah_manifest_name_conflicts SET status='updated', reviewed_at=datetime('now') WHERE id=? AND status='pending'").bind(conflictId)
+    ])
+    return `✅ تم تأكيد تحديث السجل المرتبط بطلب التشابه رقم ${conflictId}. تم حفظ التغيير في سجل التاريخ.`
   }
 
   if (approve || reject) {
@@ -55,21 +77,37 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
       }
       seenNames.add(normalized)
     }
-    const statements = entries.map((entry) => DB.prepare(
-      `INSERT INTO umrah_manifest_pilgrims
-        (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(customer_id, source_group_jid, normalized_name) DO UPDATE SET
-         display_name=excluded.display_name, days_remaining=excluded.days_remaining,
-         classification=excluded.classification, last_seen_batch_id=excluded.last_seen_batch_id,
-         last_updated_at=datetime('now'), updated_at=datetime('now')`
-    ).bind(batch.customer_id, batch.group_jid, sourceGroup.group_name, entry.name,
-      normalizeUmrahName(entry.name), entry.days, classifyUmrahDays(entry.days), batchId))
+    const statements: D1PreparedStatement[] = []
+    let insertedCount = 0
+    let conflictCount = 0
+    for (const entry of entries) {
+      const normalized = normalizeUmrahName(entry.name)
+      const existing = await DB.prepare(
+        'SELECT id FROM umrah_manifest_pilgrims WHERE customer_id=? AND source_group_jid=? AND normalized_name=?'
+      ).bind(batch.customer_id, batch.group_jid, normalized).first<{id:number}>()
+      if (existing) {
+        conflictCount++
+        statements.push(DB.prepare(
+          "INSERT INTO umrah_manifest_name_conflicts (customer_id,batch_id,source_group_jid,display_name,normalized_name,days_remaining,existing_pilgrim_id) VALUES (?,?,?,?,?,?,?)"
+        ).bind(batch.customer_id, batchId, batch.group_jid, entry.name, normalized, entry.days, existing.id))
+        continue
+      }
+      insertedCount++
+      statements.push(DB.prepare(
+        `INSERT INTO umrah_manifest_pilgrims
+          (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(batch.customer_id, batch.group_jid, sourceGroup.group_name, entry.name,
+        normalized, entry.days, classifyUmrahDays(entry.days), batchId))
+      statements.push(DB.prepare(
+        "INSERT INTO umrah_manifest_pilgrim_history (customer_id,pilgrim_id,batch_id,previous_days_remaining,new_days_remaining,action) SELECT customer_id,id,?,NULL,?,'created' FROM umrah_manifest_pilgrims WHERE customer_id=? AND source_group_jid=? AND normalized_name=?"
+      ).bind(batchId, entry.days, batch.customer_id, batch.group_jid, normalized))
+    }
     statements.push(DB.prepare(
       "UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'"
     ).bind(batchId))
     await DB.batch(statements)
-    return `✅ تم اعتماد الكشف رقم ${batchId} وتحديث ${entries.length} اسمًا. لم تُحذف أي أسماء غائبة عن الكشف.`
+    return `✅ تم اعتماد الكشف رقم ${batchId}. أضيف ${insertedCount} اسمًا جديدًا، وظهر ${conflictCount} تشابه اسم يحتاج قرار المدير. لم يتم دمج الأسماء المتشابهة تلقائيًا ولم تُحذف أسماء غائبة عن الكشف.${conflictCount ? '\\nراجع كل حالة بالأمر: اعتماد تحديث تشابه <رقم> أو رفض تشابه الاسم <رقم>.' : ''}`
   }
 
   const groupName = match![1].trim().replace(/\s+/g, ' ')
