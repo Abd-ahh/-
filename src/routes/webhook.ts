@@ -20,6 +20,7 @@ import { transitionTransaction } from '../lib/transactions'
 import { handleGroupAdminPermissionText } from '../lib/groupAdminWhatsApp'
 import { handleGroupAdminCrudText } from '../lib/groupAdminCrud'
 import { handleGroupAdminMenuText } from '../lib/groupAdminMenu'
+import { handleUmrahManifestAdminCommand, handleUmrahManifestGroupActivation } from '../lib/umrahManifestGroups'
 
 const SHARED_SESSION_DAYS = 30
 
@@ -752,10 +753,19 @@ webhook.post('/bridge/message', async (c) => {
   if (type === 'text') {
     const messageText = text || ''
 
+    // One-time token activation for dedicated Umrah manifest groups.
+    const manifestActivationReply = await handleUmrahManifestGroupActivation(DB, group_jid, messageText)
+      .catch((err) => { console.error('Umrah manifest group activation failed', err); return '⚠️ تعذر اعتماد مجموعة كشوف العمرة حالياً.' })
+    if (manifestActivationReply) return c.json({ reply: manifestActivationReply })
+
     // Group administration permissions are handled only inside an already
     // activated generic office group. Agent/supplier groups keep their own
     // independent activation and transaction workflows.
     if (existingGroup && existingGroup.is_admin_group === 1) {
+      const manifestAdminReply = await handleUmrahManifestAdminCommand(DB, group_jid, sender_jid, messageText)
+        .catch((err) => { console.error('Umrah manifest token creation failed', err); return '⚠️ تعذر إنشاء رمز مجموعة كشوف العمرة حالياً.' })
+      if (manifestAdminReply) return c.json({ reply: manifestAdminReply })
+
       const menuReply = await handleGroupAdminMenuText(DB, group_jid, sender_jid, messageText)
         .catch((err) => { console.error('group admin menu command failed', err); return '⚠️ تعذر عرض قائمة الإدارة حالياً.' })
       if (menuReply) return c.json({ reply: menuReply })
