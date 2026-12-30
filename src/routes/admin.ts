@@ -1396,29 +1396,62 @@ admin.put('/whatsapp-groups/:id/role', async (c) => {
     }
   }
 
-  await DB.prepare(
-    `UPDATE whatsapp_groups SET group_type = ?, agent_id = ?, supplier_id = ?, updated_at = datetime('now') WHERE id = ?`
-  ).bind(groupType, agentId, supplierId, id).run()
-
-  if (group.old_agent_id && (groupType !== 'agent' || group.old_agent_id !== agentId)) {
-    await DB.prepare(`UPDATE agents SET conversation_key = NULL, updated_at = datetime('now') WHERE id = ? AND customer_id = ? AND conversation_key = ?`)
-      .bind(group.old_agent_id, group.customer_id, conversationKey).run()
-  }
-  if (group.old_supplier_id && (groupType !== 'supplier' || group.old_supplier_id !== supplierId)) {
-    await DB.prepare(`UPDATE suppliers SET conversation_key = NULL, updated_at = datetime('now') WHERE id = ? AND customer_id = ? AND conversation_key = ?`)
-      .bind(group.old_supplier_id, group.customer_id, conversationKey).run()
+  // D1 batch executes these statements atomically. Update the target record
+  // first, then change the group only if that record now belongs to this
+  // conversation. Old links are cleared only after the group has moved.
+  const statements = []
+  if (groupType === 'agent') {
+    statements.push(DB.prepare(
+      `UPDATE agents SET conversation_key = ?, updated_at = datetime('now')
+       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
+    ).bind(conversationKey, agentId, group.customer_id, conversationKey))
+  } else if (groupType === 'supplier') {
+    statements.push(DB.prepare(
+      `UPDATE suppliers SET conversation_key = ?, updated_at = datetime('now')
+       WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
+    ).bind(conversationKey, supplierId, group.customer_id, conversationKey))
   }
 
   if (groupType === 'agent') {
-    const updated = await DB.prepare(
-      `UPDATE agents SET conversation_key = ?, updated_at = datetime('now') WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
-    ).bind(conversationKey, agentId, group.customer_id, conversationKey).run()
-    if (!updated.meta.changes) return c.json({ error: 'تغير ارتباط الوكيل أثناء العملية؛ أعد المحاولة' }, 409)
+    statements.push(DB.prepare(
+      `UPDATE whatsapp_groups SET group_type = ?, agent_id = ?, supplier_id = NULL, updated_at = datetime('now')
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM agents WHERE id = ? AND customer_id = ? AND conversation_key = ?
+       )`
+    ).bind(groupType, agentId, id, agentId, group.customer_id, conversationKey))
   } else if (groupType === 'supplier') {
-    const updated = await DB.prepare(
-      `UPDATE suppliers SET conversation_key = ?, updated_at = datetime('now') WHERE id = ? AND customer_id = ? AND (conversation_key IS NULL OR conversation_key = ?)`
-    ).bind(conversationKey, supplierId, group.customer_id, conversationKey).run()
-    if (!updated.meta.changes) return c.json({ error: 'تغير ارتباط المورد أثناء العملية؛ أعد المحاولة' }, 409)
+    statements.push(DB.prepare(
+      `UPDATE whatsapp_groups SET group_type = ?, agent_id = NULL, supplier_id = ?, updated_at = datetime('now')
+       WHERE id = ? AND EXISTS (
+         SELECT 1 FROM suppliers WHERE id = ? AND customer_id = ? AND conversation_key = ?
+       )`
+    ).bind(groupType, supplierId, id, supplierId, group.customer_id, conversationKey))
+  } else {
+    statements.push(DB.prepare(
+      `UPDATE whatsapp_groups SET group_type = 'bot', agent_id = NULL, supplier_id = NULL, updated_at = datetime('now')
+       WHERE id = ?`
+    ).bind(id))
+  }
+
+  if (group.old_agent_id && (groupType !== 'agent' || group.old_agent_id !== agentId)) {
+    statements.push(DB.prepare(
+      `UPDATE agents SET conversation_key = NULL, updated_at = datetime('now')
+       WHERE id = ? AND customer_id = ? AND conversation_key = ?
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND agent_id != ?)`
+    ).bind(group.old_agent_id, group.customer_id, conversationKey, id, group.old_agent_id))
+  }
+  if (group.old_supplier_id && (groupType !== 'supplier' || group.old_supplier_id !== supplierId)) {
+    statements.push(DB.prepare(
+      `UPDATE suppliers SET conversation_key = NULL, updated_at = datetime('now')
+       WHERE id = ? AND customer_id = ? AND conversation_key = ?
+         AND EXISTS (SELECT 1 FROM whatsapp_groups WHERE id = ? AND supplier_id != ?)`
+    ).bind(group.old_supplier_id, group.customer_id, conversationKey, id, group.old_supplier_id))
+  }
+
+  const results = await DB.batch(statements)
+  const groupUpdateIndex = groupType === 'bot' ? 0 : 1
+  if (!results[groupUpdateIndex]?.meta?.changes) {
+    return c.json({ error: 'تعذر تثبيت ارتباط المجموعة؛ لم يتم تغيير ارتباط المجموعة. تحقق من حالة الوكيل أو المورد ثم أعد المحاولة' }, 409)
   }
 
   return c.json({ success: true })
