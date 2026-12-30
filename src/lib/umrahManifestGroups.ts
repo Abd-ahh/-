@@ -107,7 +107,9 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
       "UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'"
     ).bind(batchId))
     await DB.batch(statements)
-    return `✅ تم اعتماد الكشف رقم ${batchId}. أضيف ${insertedCount} اسمًا جديدًا، وظهر ${conflictCount} تشابه اسم يحتاج قرار المدير. لم يتم دمج الأسماء المتشابهة تلقائيًا ولم تُحذف أسماء غائبة عن الكشف.${conflictCount ? '\nراجع كل حالة بالأمر: اعتماد تحديث تشابه <رقم> أو رفض تشابه الاسم <رقم>.' : ''}`
+    const conflicts = conflictCount ? await DB.prepare("SELECT id, display_name, days_remaining FROM umrah_manifest_name_conflicts WHERE batch_id=? AND customer_id=? AND status='pending' ORDER BY id").bind(batchId, group.customer_id).all<{id:number;display_name:string;days_remaining:number}>() : {results:[]}
+    const conflictLines = (conflicts.results || []).map(item => `#${item.id}: ${item.display_name} — ${item.days_remaining} يوم`)
+    return `✅ تم اعتماد الكشف رقم ${batchId}. أضيف ${insertedCount} اسمًا جديدًا، وظهر ${conflictCount} تشابه اسم يحتاج قرار المدير. لم يتم دمج الأسماء المتشابهة تلقائيًا ولم تُحذف أسماء غائبة عن الكشف.${conflictLines.length ? '\n\nحالات التشابه:\n' + conflictLines.join('\n') + '\nاستخدم: اعتماد تحديث تشابه <رقم> أو رفض تشابه الاسم <رقم>.' : ''}`
   }
 
   const groupName = match![1].trim().replace(/\s+/g, ' ')
