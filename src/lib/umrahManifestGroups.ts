@@ -141,7 +141,12 @@ export async function importUmrahManifest(
   const payload = await response.json<any>()
   const raw = payload?.candidates?.[0]?.content?.parts?.[0]?.text
   if (!raw) return '⚠️ لم أتمكن من قراءة الكشف. أرسل نسخة أوضح.'
-  const parsed = JSON.parse(raw)
+  let parsed: any
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return '⚠️ تعذرت قراءة نتيجة الاستخراج بشكل منظم. لم يتم حفظ أي تغيير؛ أرسل نسخة أوضح.'
+  }
   const entries = (Array.isArray(parsed.entries) ? parsed.entries : []).filter((item:any) =>
     typeof item?.name === 'string' && item.name.trim().length >= 3 &&
     Number.isInteger(Number(item.days)) && Number(item.days) >= 0 &&
