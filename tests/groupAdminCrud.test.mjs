@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isGroupAdminCrudCommand } from '../src/lib/groupAdminCrud.ts'
+import { isGroupAdminCrudCommand } from '../src/lib/groupAdminCommandMatcher.mjs'
 
 test('accepts list and navigation commands', () => {
   for (const command of ['الوكلاء', 'الموردون', 'قائمة الإدارة', 'رجوع', 'إلغاء', 'تأكيد الحذف']) {
