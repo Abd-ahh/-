@@ -1,0 +1,162 @@
+import { getGroupAdminContext } from './groupAdminPermissions'
+
+const MAIN_MENU = [
+  'مرحباً بك في نظام الإدارة الذكي.',
+  '',
+  'القائمة الرئيسية:',
+  '1️⃣ الوكلاء',
+  '2️⃣ الخدمات',
+  '3️⃣ متابعة المعتمرين',
+  '4️⃣ الموردون',
+  '5️⃣ الإعدادات',
+  '6️⃣ الموظفون (تحت التطوير)',
+  '',
+  'يرجى إرسال رقم القسم المطلوب.'
+].join('\n')
+
+const MENUS: Record<string, string> = {
+  agents: [
+    'إدارة الوكلاء:',
+    '1️⃣ إضافة وكيل جديد',
+    '2️⃣ عرض الوكلاء',
+    '3️⃣ تعديل بيانات وكيل',
+    '4️⃣ حذف وكيل',
+    '5️⃣ ربط مجموعة وكيل',
+    '6️⃣ تفعيل / إيقاف وكيل',
+    '7️⃣ كشف حساب الوكيل',
+    '8️⃣ متابعة معاملات الوكيل',
+    '9️⃣ إدارة خدمات الوكيل',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n'),
+  services: [
+    'إدارة الخدمات:',
+    '1️⃣ فحص التأشيرة',
+    '2️⃣ نسخ الاسم',
+    '3️⃣ متابعة المعتمرين',
+    '4️⃣ التقارير',
+    '5️⃣ إدارة تفعيل وإيقاف الخدمات',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n'),
+  service_control: [
+    'إدارة تفعيل وإيقاف الخدمات:',
+    '1️⃣ تشغيل جميع الخدمات للوكلاء',
+    '2️⃣ إيقاف جميع الخدمات للوكلاء',
+    '3️⃣ إدارة خدمات وكيل محدد',
+    '4️⃣ عرض حالة الخدمات',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n'),
+  pilgrims: [
+    'متابعة المعتمرين:',
+    '1️⃣ استقبال كشوف الموردين',
+    '2️⃣ دمج كشوف المعتمرين',
+    '3️⃣ عرض كشف المتابعة العام',
+    '4️⃣ متابعة معتمري وكيل محدد',
+    '5️⃣ عرض الحالات الحرجة',
+    '6️⃣ إرسال تقارير الوكلاء',
+    '7️⃣ إعدادات المتابعة والتنبيهات',
+    '8️⃣ سجل الكشوف السابقة',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n'),
+  suppliers: [
+    'إدارة الموردين:',
+    '1️⃣ إضافة مورد جديد',
+    '2️⃣ عرض الموردين',
+    '3️⃣ تعديل بيانات مورد',
+    '4️⃣ حذف مورد',
+    '5️⃣ ربط مجموعة مورد',
+    '6️⃣ تفعيل / إيقاف مورد',
+    '7️⃣ كشف حساب المورد',
+    '8️⃣ متابعة معاملات المورد',
+    '9️⃣ إدارة خدمات المورد',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n'),
+  settings: [
+    'الإعدادات:',
+    '1️⃣ إعدادات الخدمات',
+    '2️⃣ إعدادات متابعة المعتمرين',
+    '3️⃣ إعدادات التنبيهات',
+    '4️⃣ إعدادات التقارير',
+    '5️⃣ إعدادات مجموعات واتساب',
+    '6️⃣ إعدادات الصلاحيات',
+    '7️⃣ إعدادات النظام العامة',
+    '8️⃣ سجل العمليات والتغييرات',
+    '0️⃣ رجوع للقائمة الرئيسية'
+  ].join('\n')
+}
+
+const SECTION_BY_NUMBER: Record<string, string> = {
+  '1': 'agents',
+  '2': 'services',
+  '3': 'pilgrims',
+  '4': 'suppliers',
+  '5': 'settings',
+  '6': 'employees'
+}
+
+async function saveMenu(DB: D1Database, group: { customer_id: number; group_jid: string }, sender: string, menu: string) {
+  await DB.prepare(
+    `INSERT INTO whatsapp_group_admin_sessions
+       (customer_id, group_jid, sender_jid, current_menu, expires_at, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now', '+30 minutes'), datetime('now'))
+     ON CONFLICT(group_jid, sender_jid) DO UPDATE SET
+       current_menu=excluded.current_menu,
+       expires_at=excluded.expires_at,
+       updated_at=datetime('now')`
+  ).bind(group.customer_id, group.group_jid, sender, menu).run()
+}
+
+export async function handleGroupAdminMenuText(
+  DB: D1Database,
+  groupJid: string,
+  senderJid: string,
+  messageText: string
+): Promise<string | null> {
+  const group = await getGroupAdminContext(DB, groupJid)
+  if (!group) return null
+
+  const text = messageText.trim()
+  const session = await DB.prepare(
+    `SELECT current_menu FROM whatsapp_group_admin_sessions
+     WHERE group_jid=? AND sender_jid=? AND expires_at > datetime('now')`
+  ).bind(groupJid, senderJid).first<{ current_menu: string }>()
+
+  if (['القائمة', 'القائمة الرئيسية', 'قائمة الإدارة', 'ابدأ'].includes(text)) {
+    await saveMenu(DB, group, senderJid, 'main')
+    return MAIN_MENU
+  }
+
+  if (!session && !/^[0-6]$/.test(text)) return null
+  const current = session?.current_menu || 'main'
+
+  if (text === '0') {
+    await saveMenu(DB, group, senderJid, 'main')
+    return MAIN_MENU
+  }
+
+  if (current === 'main') {
+    const section = SECTION_BY_NUMBER[text]
+    if (!section) return null
+    if (section === 'employees') {
+      await saveMenu(DB, group, senderJid, 'main')
+      return 'قسم الموظفين تحت التطوير حالياً.'
+    }
+    await saveMenu(DB, group, senderJid, section)
+    return MENUS[section]
+  }
+
+  if (current === 'services' && text === '5') {
+    await saveMenu(DB, group, senderJid, 'service_control')
+    return MENUS.service_control
+  }
+
+  // Keep navigation state separate from pending CRUD confirmations.
+  // Feature actions are intentionally left to their existing handlers until
+  // each action has a verified implementation and permission mapping.
+  if (MENUS[current]) {
+    if (text === '0') return MAIN_MENU
+    return 'هذا الخيار لم يُربط بالتنفيذ بعد. اختر رقماً من القائمة الحالية أو أرسل 0 للعودة للقائمة الرئيسية.'
+  }
+
+  await saveMenu(DB, group, senderJid, 'main')
+  return MAIN_MENU
+}
