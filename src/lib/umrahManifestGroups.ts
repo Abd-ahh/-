@@ -149,17 +149,6 @@ export async function handleUmrahManifestGroupActivation(DB: D1Database, groupJi
   return `✅ تم اعتماد مجموعة كشوف العمرة: ${row.group_name}. أرسل الكشوف هنا فقط.`
 }
 
-function normalizeName(name: string): string {
-  return name.normalize('NFKC').replace(/[\u064B-\u065F\u0670ـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase()
-}
-
-function classifyDays(days: number): string {
-  if (days >= 90) return 'emergency'
-  if (days >= 87) return 'critical'
-  if (days >= 80) return 'danger'
-  return 'normal'
-}
-
 export async function importUmrahManifest(
   DB: D1Database, apiKey: string, groupJid: string, mediaBase64: string, mimeType: string, filename: string
 ): Promise<string> {
