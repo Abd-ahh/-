@@ -46,16 +46,20 @@ export async function grantGroupAdminPermission(
   if (!targetJid || targetJid === group.activated_by_jid) {
     throw new Error('رقم المفوض غير صالح')
   }
-  await DB.prepare(
-    `INSERT INTO whatsapp_group_admin_permissions
-       (customer_id, group_jid, phone_jid, permission_key, granted_by_jid)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(group_jid, phone_jid, permission_key) DO NOTHING`
-  ).bind(group.customer_id, group.group_jid, targetJid, permission, actorJid).run()
-  await DB.prepare(
-    `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, details)
-     VALUES ('customer', ?, 'group_permission.grant', 'whatsapp_group', ?)`
-  ).bind(actorJid, JSON.stringify({ group_jid: group.group_jid, target_jid: targetJid, permission })).run()
+  // Keep the permission change and its audit record in one D1 transaction.
+  // If either statement fails, neither change is committed.
+  await DB.batch([
+    DB.prepare(
+      `INSERT INTO whatsapp_group_admin_permissions
+         (customer_id, group_jid, phone_jid, permission_key, granted_by_jid)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(group_jid, phone_jid, permission_key) DO NOTHING`
+    ).bind(group.customer_id, group.group_jid, targetJid, permission, actorJid),
+    DB.prepare(
+      `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, details)
+       VALUES ('customer', ?, 'group_permission.grant', 'whatsapp_group', ?)`
+    ).bind(actorJid, JSON.stringify({ group_jid: group.group_jid, target_jid: targetJid, permission }))
+  ])
 }
 
 export async function revokeGroupAdminPermission(
@@ -68,12 +72,15 @@ export async function revokeGroupAdminPermission(
   if (!canManageDelegatedPermissions(group.activated_by_jid, actorJid)) {
     throw new Error('فقط المدير الرئيسي يستطيع سحب الصلاحيات')
   }
-  await DB.prepare(
-    `DELETE FROM whatsapp_group_admin_permissions
-     WHERE customer_id = ? AND group_jid = ? AND phone_jid = ? AND permission_key = ?`
-  ).bind(group.customer_id, group.group_jid, targetJid, permission).run()
-  await DB.prepare(
-    `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, details)
-     VALUES ('customer', ?, 'group_permission.revoke', 'whatsapp_group', ?)`
-  ).bind(actorJid, JSON.stringify({ group_jid: group.group_jid, target_jid: targetJid, permission })).run()
+  // Keep revocation and its audit record atomic for the same reason as grants.
+  await DB.batch([
+    DB.prepare(
+      `DELETE FROM whatsapp_group_admin_permissions
+       WHERE customer_id = ? AND group_jid = ? AND phone_jid = ? AND permission_key = ?`
+    ).bind(group.customer_id, group.group_jid, targetJid, permission),
+    DB.prepare(
+      `INSERT INTO audit_log (actor_type, actor_label, action, entity_type, details)
+       VALUES ('customer', ?, 'group_permission.revoke', 'whatsapp_group', ?)`
+    ).bind(actorJid, JSON.stringify({ group_jid: group.group_jid, target_jid: targetJid, permission }))
+  ])
 }
