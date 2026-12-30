@@ -45,6 +45,7 @@
 import { makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage, Browsers } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import qrcodeTerminal from 'qrcode-terminal'
+import { extractGroupParticipantJids } from './groupParticipantJids.mjs'
 import fs from 'fs'
 import path from 'path'
 
@@ -459,7 +460,7 @@ async function startBridge() {
         try {
           const meta = await sock.groupMetadata(remoteJid)
           groupName = meta?.subject || null
-          groupParticipantJids = (meta?.participants || []).map(p => p.id).filter(Boolean)
+          groupParticipantJids = extractGroupParticipantJids(meta?.participants || [])
         } catch {
           // non-fatal for ordinary bot workflows; permission grants fail closed without membership data
         }
