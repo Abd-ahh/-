@@ -111,3 +111,9 @@ test('supplier transaction view is connected to the existing transaction table',
   const reply = await handleGroupAdminMenuText(db, group, manager, '8')
   assert.match(reply || '', /آخر معاملات مورد/)
 })
+
+test('delegated member cannot read activation codes or office-wide agent/supplier reports', async () => {
+  const { db } = makeDb('agents')
+  const reply = await handleGroupAdminMenuText(db, group, '96771111111@s.whatsapp.net', '8')
+  assert.match(reply || '', /متاح للمدير الرئيسي فقط/)
+})
