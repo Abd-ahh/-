@@ -23,6 +23,16 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
   if (!group) return null
   if (senderJid !== group.activated_by_jid) return '⛔ هذا الأمر متاح للمدير الرئيسي فقط.'
 
+  if (report) {
+    const rows = await DB.prepare(
+      'SELECT display_name, days_remaining, classification, source_group_name FROM umrah_manifest_pilgrims WHERE customer_id=? ORDER BY days_remaining DESC, display_name COLLATE NOCASE ASC LIMIT 100'
+    ).bind(group.customer_id).all<{display_name:string;days_remaining:number;classification:string;source_group_name:string}>()
+    if (!rows.results?.length) return 'لا توجد أسماء معتمدة في كشف متابعة العمرة حتى الآن.'
+    const labels: Record<string,string> = {normal:'متابعة عادية',danger:'خطر',critical:'خطر شديد',emergency:'طوارئ'}
+    const lines = rows.results.map((row,i)=>`${i+1}. ${row.display_name} — ${row.days_remaining} يوم — ${labels[row.classification] || row.classification}`)
+    return `📋 كشف متابعة العمرة (أعلى الأيام أولاً)\\nعدد الأسماء المعروضة: ${rows.results.length}\\n\\n${lines.join('\\n')}`
+  }
+
   if (approve || reject) {
     const batchId = Number((approve || reject)![1])
     const batch = await DB.prepare(
@@ -36,6 +46,14 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
     const sourceGroup = await DB.prepare('SELECT group_name FROM umrah_manifest_groups WHERE group_jid=? AND customer_id=?').bind(batch.group_jid, group.customer_id).first<{group_name:string}>()
     if (!sourceGroup) return '⚠️ مجموعة مصدر الكشف لم تعد معتمدة. لم يتم تطبيق التحديث.'
     const entries = JSON.parse(batch.entries_json) as ExtractedEntry[]
+    const seenNames = new Set<string>()
+    for (const entry of entries) {
+      const normalized = normalizeUmrahName(entry.name)
+      if (seenNames.has(normalized)) {
+        return '⚠️ يحتوي الكشف على أسماء متكررة بعد توحيد الكتابة. لم يتم اعتماد أي صف لتجنب دمج معتمرين مختلفين. يرجى تصحيح الكشف وإرساله من جديد.'
+      }
+      seenNames.add(normalized)
+    }
     const statements = entries.map((entry) => DB.prepare(
       `INSERT INTO umrah_manifest_pilgrims
         (customer_id, source_group_jid, source_group_name, display_name, normalized_name, days_remaining, classification, last_seen_batch_id)
