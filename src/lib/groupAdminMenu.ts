@@ -171,6 +171,9 @@ export async function handleGroupAdminMenuText(
     if (text === '3') return `لتعديل البيانات أرسل:\nتعديل ${type} رقم_السجل الاسم | رقم الهاتف`
     if (text === '4') return '⚠️ الحذف قد يحذف المعاملات المرتبطة بالسجل. استخدم أمر الحذف النصي فقط بعد مراجعة التأثير: حذف ' + type + ' رقم_السجل'
     if (text === '6') return `للتفعيل أو الإيقاف أرسل:\nتفعيل ${type} رقم_السجل\nأو\nتعطيل ${type} رقم_السجل`
+    if ((text === '5' || text === '7' || text === '8') && senderJid !== group.activated_by_jid) {
+      return '⛔ عرض رموز الربط وتقارير الحسابات والمعاملات متاح للمدير الرئيسي فقط.'
+    }
     if (text === '5') {
       const table = current === 'agents' ? 'agents' : 'suppliers'
       const rows = await DB.prepare(`SELECT id, name, activation_code, conversation_key FROM ${table} WHERE customer_id=? ORDER BY name COLLATE NOCASE`)
