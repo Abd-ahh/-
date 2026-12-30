@@ -33,7 +33,7 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
     if (!rows.results?.length) return 'لا توجد أسماء معتمدة في كشف متابعة العمرة حتى الآن.'
     const labels: Record<string,string> = {normal:'متابعة عادية',danger:'خطر',critical:'خطر شديد',emergency:'طوارئ'}
     const lines = rows.results.map((row,i)=>`${i+1}. ${row.display_name} — ${row.days_remaining} يوم — ${labels[row.classification] || row.classification}`)
-    return `📋 كشف متابعة العمرة (أعلى الأيام أولاً)\\nعدد الأسماء المعروضة: ${rows.results.length}\\n\\n${lines.join('\\n')}`
+    return `📋 كشف متابعة العمرة (أعلى الأيام أولاً)\nعدد الأسماء المعروضة: ${rows.results.length}\n\n${lines.join('\n')}`
   }
 
   if (confirmConflict || rejectConflict) {
@@ -107,7 +107,7 @@ export async function handleUmrahManifestAdminCommand(DB: D1Database, groupJid: 
       "UPDATE umrah_manifest_import_batches SET status='approved', reviewed_at=datetime('now') WHERE id=? AND status='pending_review'"
     ).bind(batchId))
     await DB.batch(statements)
-    return `✅ تم اعتماد الكشف رقم ${batchId}. أضيف ${insertedCount} اسمًا جديدًا، وظهر ${conflictCount} تشابه اسم يحتاج قرار المدير. لم يتم دمج الأسماء المتشابهة تلقائيًا ولم تُحذف أسماء غائبة عن الكشف.${conflictCount ? '\\nراجع كل حالة بالأمر: اعتماد تحديث تشابه <رقم> أو رفض تشابه الاسم <رقم>.' : ''}`
+    return `✅ تم اعتماد الكشف رقم ${batchId}. أضيف ${insertedCount} اسمًا جديدًا، وظهر ${conflictCount} تشابه اسم يحتاج قرار المدير. لم يتم دمج الأسماء المتشابهة تلقائيًا ولم تُحذف أسماء غائبة عن الكشف.${conflictCount ? '\nراجع كل حالة بالأمر: اعتماد تحديث تشابه <رقم> أو رفض تشابه الاسم <رقم>.' : ''}`
   }
 
   const groupName = match![1].trim().replace(/\s+/g, ' ')
