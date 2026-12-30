@@ -141,7 +141,7 @@ export async function handleGroupAdminCrudText(DB: D1Database, groupJid: string,
     return `✅ تمت إضافة ${labels[type]} «${name}» برقم داخلي ${id}.\nرمز ربط مجموعته: ${activationCode}\nرمز إلغاء الربط: ${deactivationCode}`
   }
 
-  const reissue = /^إصدار رمز ربط (وكيل|مورد) ([1-9]\\d*)$/.exec(text)
+  const reissue = /^إصدار رمز ربط (وكيل|مورد) ([1-9]\d*)$/.exec(text)
   if (reissue) {
     if (senderJid !== group.activated_by_jid) return '⛔ إصدار رموز الربط متاح للمدير الرئيسي فقط.'
     const type: EntityType = reissue[1] === 'وكيل' ? 'agent' : 'supplier'
